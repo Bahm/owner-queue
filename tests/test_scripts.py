@@ -93,6 +93,25 @@ class QueueScript(unittest.TestCase):
         r = self.run_q("ask", "t", self.item_file({**GOOD, "ref": "G1"}), "--version", "5", "--reask", "--no-reply")
         self.assertIn("askedAt", json.loads(Path(self.writes(r)[0]["file_path"]).read_text()))
 
+    def test_an_ask_never_sent_is_named_and_a_numbering_gap_warns(self):
+        # Block4Block marketing, 2 December: MK43's batch was printed and never sent, MK44-46 never asked, MK47 asked next.
+        self.init()
+        self.run_q("ask", "t", self.item_file(GOOD))
+        self.run_q("ask", "t", self.item_file(GOOD))
+        listing = self.tmp / "listing"
+        (listing / "items").mkdir(parents=True)
+        (listing / "items" / "g1.json").write_text(json.dumps({"id": "g1", "data": {"ref": "G1"}, "version": 1}))
+        r = self.run_q("verify", "t", "v1", "--store", listing)
+        self.assertIn("asked here, not on the page: G2", r.stdout)
+        self.assertNotIn("G1,", r.stdout)
+        r = self.run_q("ask", "t", self.item_file({**GOOD, "ref": "G6"}))
+        self.assertIn("G6 skips G3-G5", r.stdout)
+        r = self.run_q("ask", "t", self.item_file(GOOD))
+        self.assertNotIn("skips", r.stdout, "the next free number is no gap")
+        self.run_q("ack-unsent", "t", "G2", "G6", "G7")
+        r = self.run_q("verify", "t", "v1", "--store", listing)
+        self.assertNotIn("not on the page", r.stdout)
+
     def test_reask_reopens_a_taken_in_question(self):
         self.init()
         self.run_q("ask", "t", self.item_file(GOOD))

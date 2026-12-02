@@ -9,7 +9,8 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
     queue.py init TITLE [--prefix G] [--sound chime|beeps|divine|none]   render the page, start the state
     queue.py bind SLUG --url URL --artifact-id ID --owner UID --version V   after the first publish
     queue.py published SLUG VERSION_ID           record a version this session published
-    queue.py verify SLUG VERSION_ID [--store DIR]   before acting on a wake: is the live page still ours?
+    queue.py verify SLUG VERSION_ID [--store DIR]   before acting on a wake: is the live page still ours? (with --store: any ask never sent)
+    queue.py ack-unsent SLUG REF...                 an ask whose batch was never sent, settled another way
     queue.py config SLUG [--lede HTML|@FILE] [--eyebrow T|@FILE] [--sound S] [--panels FILE]
                          [--delegate "WHAT COLLABORATORS MAY DECIDE"] [--undelegate]
                          [--unsafe-unattended-wake] [--unsafe-collaborator-wake] [--safe] [--allow-you] [--version N]
@@ -659,10 +660,48 @@ def cmd_verify(a):
             f"Someone with edit access may have changed the page or its store rules. Don't act on the wake: tell the owner.")
     print(f"OK: the live page is {a.version}, the version you last published.")
     if a.store:
+        listed = set(read_dir(Path(a.store), "items"))
+        if listed:
+            unsent_report(state, listed)
         found = store_paths(a.store)
         if found:
             print(f"Fix: the page shows a file's name, not what the file holds, in {', '.join(found)}. "
                   "Write the text itself there (config, ask --version, or fyi and prune).")
+
+
+def unsent_asks(state, listed):
+    """Questions asked on this machine whose batch never reached the page: an `ask` folder under out/ set items/<id>,
+    and the newest listing has no items/<id>. On Block4Block's marketing queue MK43's batch was printed and never
+    sent, and nothing said so for two days (the owner, 2 December: "I feel we are missing things for me to review").
+    `listed` is the set of item ids in the listing. A ref acknowledged with `ack-unsent` is left out."""
+    acked = {str(r).lower() for r in state.get("unsentAcked") or []}
+    missing = {}
+    for d in sorted((cache_root() / state["slug"] / "out").glob("*-ask-*")):
+        doc_id = d.name.split("-ask-", 1)[1]
+        if (d / "items" / f"{doc_id}.json").is_file() and doc_id not in listed and doc_id not in acked:
+            missing.setdefault(doc_id, d.name)
+    return missing
+
+
+def unsent_report(state, listed):
+    missing = unsent_asks(state, listed)
+    if missing:
+        refs = ", ".join(k.upper() for k in sorted(missing, key=lambda k: (len(k), k)))
+        print(f"WARNING: asked here, not on the page: {refs}. Their batch was printed but never sent. Send the batch in "
+              f"each folder under out/ (or ask again), or, if one is settled another way, `queue.py ack-unsent "
+              f"{state['slug']} REF…`.")
+    return missing
+
+
+def cmd_ack_unsent(a):
+    state = load_state(a.slug)
+    acked = state.setdefault("unsentAcked", [])
+    for ref in a.refs:
+        doc_id = id_for(state, ref)
+        if doc_id not in acked:
+            acked.append(doc_id)
+    save_state(state)
+    print(f"Acknowledged as settled without the page: {', '.join(r.upper() for r in a.refs)}.")
 
 
 def text_arg(value, flag):
@@ -873,6 +912,10 @@ def cmd_ask(a):
             numbered = item["ref"]
         m = number.fullmatch(str(item["ref"]))
         if m:
+            if int(m.group(1)) > state["next"]:
+                print(f"WARNING: {item['ref']} skips {state['prefix']}{state['next']}"
+                      + (f"-{state['prefix']}{int(m.group(1)) - 1}" if int(m.group(1)) - 1 > state["next"] else "")
+                      + ", never asked here. If those were drafted, ask them; their numbers are now passed over.")
             state["next"] = max(state["next"], int(m.group(1)) + 1)
         item.setdefault("status", "open")
     given = item.pop("id", None)
@@ -1290,6 +1333,7 @@ def cmd_take_in(a):
     if not items:
         die(f"No items under {root}/items: list `items`, `people`, `receipts` and each `people/<uid>/answers` with out_dir {root} first.")
     note_listing(state, root)   # close's check reads it even if this run stops for pins
+    unsent_report(state, set(items))
     if missing:
         die("List these with out_dir " + str(root) + " first: " + ", ".join(f"people/{u}/answers" for u in missing))
     if uids and not people:   # the page writes a person's record with their first answer
@@ -1684,6 +1728,7 @@ def main():
     p.add_argument("--owner", required=True); p.add_argument("--version"); p.set_defaults(fn=cmd_bind)
     p = sub.add_parser("config-saved"); p.add_argument("slug"); p.add_argument("version"); p.set_defaults(fn=cmd_config_saved)
     p = sub.add_parser("published"); p.add_argument("slug"); p.add_argument("version"); p.set_defaults(fn=cmd_published)
+    p = sub.add_parser("ack-unsent"); p.add_argument("slug"); p.add_argument("refs", nargs="+"); p.set_defaults(fn=cmd_ack_unsent)
     p = sub.add_parser("verify"); p.add_argument("slug"); p.add_argument("version")
     p.add_argument("--store", metavar="DIR", help="a listing of config, items and feed: name any text on the page that is only a file's name")
     p.set_defaults(fn=cmd_verify)
