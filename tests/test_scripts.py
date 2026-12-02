@@ -538,6 +538,25 @@ class QueueScript(unittest.TestCase):
         self.assertIn("mostly a pointer to G3", r.stdout)
         self.assertNotIn("mostly a pointer", self.run_q("ask", "t", self.item_file(GOOD)).stdout)
 
+    def test_markdown_links_only_where_the_page_draws_them(self):
+        # Block4Block's Server Queue SQ80, 2 December: a [label](https://…) link in a step showed raw on a page older than
+        # the one that draws them, and the owner asked for a fix that holds everywhere.
+        self.init()
+        for field in ("ask", "pick", "priorityReason"):
+            r = self.run_q("lint", self.item_file({**GOOD, field: "See [#16](https://github.com/o/r/pull/16)."}), ok=False)
+            self.assertIn(f".{field}: a [label](https://…) link in plain text", r.stdout, field)
+        labelled = {**GOOD, "choices": [{**GOOD["choices"][0], "pros": ["Like [#1](https://x.org/1)."]}, GOOD["choices"][1]]}
+        self.assertIn("link in plain text", self.run_q("lint", self.item_file(labelled), ok=False).stdout)
+        yours = {"title": "Merge it", "ask": "Merge the pull request?", "group": "yours", "priority": 2, "priorityReason": "x",
+                 "steps": [{"text": "Open [#16](https://github.com/o/r/pull/16) and merge it."}]}
+        r = self.run_q("ask", "t", self.item_file(yours))
+        self.assertNotIn("link", r.stdout.split("writes:")[0].lower().replace("links in steps", ""), "today's page draws step links")
+        state = self.tmp / "owner-queue/t/state.json"
+        s = json.loads(state.read_text()); s["publishedTemplate"] = "000000000000"; state.write_text(json.dumps(s))   # an older page
+        r = self.run_q("ask", "t", self.item_file({**yours, "ref": "G99"}), ok=False)
+        self.assertIn("older than the one that shows links in steps", r.stdout)
+        self.assertEqual(self.writes(r), [])
+
     def test_links_in_plain_text(self):
         # Block4Block's server queue, 27 November: a step's <a href> showed as its tags, and the owner said the links were broken.
         yours = {"title": "Merge it", "ask": "Merge the pull request?", "group": "yours", "priority": 2, "priorityReason": "x"}
