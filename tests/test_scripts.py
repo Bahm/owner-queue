@@ -470,6 +470,18 @@ class QueueScript(unittest.TestCase):
         self.assertEqual(json.loads(Path(f).read_text())["ref"], "233")
         self.assertEqual([w["doc_id"] for w in self.writes(self.run_q("close", "t", "233", "--outcome", "x", "--version", "1"))], ["q233"])
 
+    def test_a_pick_naming_another_choice_is_refused(self):
+        # Lectern's CA287 and CA289 (2 December): the pick said "Move it…" while "Delete it" was marked Recommended.
+        self.init()
+        swapped = {**GOOD, "pick": "Move it into its folder and keep it: unchecked.",
+                   "choices": [{"key": "delete", "label": "Delete it", "primary": True, "pros": ["Clean."], "cons": ["Lost."]},
+                               {"key": "move", "label": "Move it into its folder", "pros": ["Kept."], "cons": ["Large."]}]}
+        r = self.run_q("ask", "t", self.item_file(swapped), ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("names \"Move it into its folder\"", r.stdout)
+        self.assertEqual(self.writes(r), [])
+        self.assertNotIn("names \"", self.run_q("lint", self.item_file(GOOD)).stdout)
+
     def test_lint_errors_block_the_write(self):
         self.init()
         bad = {**GOOD, "context": '<img src="data:image/png;base64,AAAA">',

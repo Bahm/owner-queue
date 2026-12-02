@@ -364,6 +364,19 @@ def lint_item(item, state=None):
             warnings.append(f"{ref}: no `cost` (to build: work and tokens) on the question or its choices.")
         if not str(item.get("pick", "")).strip():
             warnings.append(f"{ref}: no `pick`: say which you recommend and why, in one line.")
+        elif primaries == 1:
+            # A pick that opens with another choice's label contradicts the Recommended mark (Lectern's CA287, 2 December).
+            def opening(text, n):
+                return re.findall(r"[a-z0-9']+", str(text).lower())[:n]
+            pick = item.get("pick", "")
+            def named(c):
+                n = min(2, len(opening(c.get("label", ""), 2)))
+                return n > 0 and opening(pick, n) == opening(c.get("label", ""), n)
+            primary = next(c for c in choices if c.get("primary"))
+            others = [c for c in choices if not c.get("primary") and named(c)]
+            if others and not named(primary):
+                errors.append(f"{ref}: the `pick` names \"{others[0].get('label')}\", but \"{primary.get('label')}\" is marked "
+                              "Recommended. Mark the choice you pick (`primary: true`), or reword the pick.")
     if status == "open" and state is not None:
         # The page links question numbers (O9), but a context that is only "see G51" makes the reader jump.
         words = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", str(item.get("context", "")))).strip()
