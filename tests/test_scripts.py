@@ -470,6 +470,17 @@ class QueueScript(unittest.TestCase):
         self.assertEqual(json.loads(Path(f).read_text())["ref"], "233")
         self.assertEqual([w["doc_id"] for w in self.writes(self.run_q("close", "t", "233", "--outcome", "x", "--version", "1"))], ["q233"])
 
+    def test_a_step_naming_a_button_the_page_lacks_is_refused(self):
+        # Lectern's CA300 (2 December): "There is no way to press done here, just an answer box."
+        self.init()
+        yours = {"title": "Merge it", "ask": "Merge the pull request?", "group": "yours", "priority": 2, "priorityReason": "x",
+                 "steps": [{"text": "Merge it."}, {"text": "Press Done here."}]}
+        r = self.run_q("ask", "t", self.item_file(yours), ok=False)
+        self.assertIn("no Done button", r.stdout)
+        self.assertEqual(self.writes(r), [])
+        fine = {**yours, "steps": [{"text": "Merge it."}, {"text": "Write \"merged\" in the box below and press Submit."}]}
+        self.assertNotIn("no Done button", self.run_q("lint", self.item_file(fine)).stdout)
+
     def test_a_pick_naming_another_choice_is_refused(self):
         # Lectern's CA287 and CA289 (2 December): the pick said "Move it…" while "Delete it" was marked Recommended.
         self.init()

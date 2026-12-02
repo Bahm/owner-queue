@@ -315,6 +315,10 @@ def lint_item(item, state=None):
         unread_fields(f"{ref}/{c.get('key')}", c, CHOICE_FIELDS, warnings)
     for s in steps:
         unread_fields(f"{ref} step", s, STEP_FIELDS, warnings)
+        # The page has no Done button: a step is answered in the box with Submit (Lectern's CA300, 2 December).
+        if re.search(r"\b(press|tap|click|hit)\s+(the\s+)?[\"“']?done\b", str(s.get("text", "")), re.I):
+            errors.append(f"{ref} step: it says to press Done, but the page has no Done button, only the answer box. "
+                          "Write: Write \"done\" in the box below and press Submit.")
     if status == "open":
         if not str(item.get("ask", "")).strip():
             errors.append(f"{ref}: no `ask`. Start with what it asks, in plain words.")
