@@ -629,7 +629,13 @@ function followResizes(scroll) {
   stopFollowing = stop;
 }
 
-function isCurrent(item, answer) { return Boolean(answer) && (!item || !item.askedAt || String(answer.at || "") >= String(item.askedAt)); }
+// A question's askedAt ahead of this device's clock is a wrong stamp (written by hand, or local time marked Z; queue.py
+// refuses one): it would make every answer typed now read as an earlier round, so no choice seemed to take (the B4B
+// collaborator, 3 December: "can't select a choice"). Such a stamp counts as unset, and the page says so (futureAsked).
+const FUTURE_SKEW_MS = 2 * 60000;
+function askedAtOf(item) { const a = item && item.askedAt ? String(item.askedAt) : ""; return a && msOf(a) > Date.now() + FUTURE_SKEW_MS ? "" : a; }
+function futureAsked() { return [...items].filter(([, it]) => it && it.askedAt && sectionOf(it) === "open" && !askedAtOf(it)).map(([id, it]) => it.ref || id); }
+function isCurrent(item, answer) { const asked = askedAtOf(item); return Boolean(answer) && (!asked || String(answer.at || "") >= asked); }
 // An answer is a pick, a note, or both: a note alone answers a question with choices too (the owner, 18 October).
 function hasContent(item, a) { return Boolean(a && (a.choice || String(a.note || "").trim())); }
 function answerOf(uid, id) { return (answers.get(uid) || new Map()).get(id) || null; }
@@ -980,6 +986,10 @@ function render() {
     view.root.hidden = key === "open" ? open.length > 0 && list.length === 0 : list.length === 0;
   }
   // Newest first, as For information (the B4B collaborator, 18 October): `order` is the time a question was closed.
+  const wrong = futureAsked();
+  if (wrong.length) setStatus(wrong.join(", ") + (wrong.length === 1 ? " has" : " have") + " a time in the future (askedAt), a mistake by whoever wrote " + (wrong.length === 1 ? "it" : "them") + ": answers still count. Tell Claude to correct it.", true);
+  else if ($("status").dataset.future) setStatus("");
+  $("status").dataset.future = wrong.length ? "1" : "";
   const doneList = all.filter(([, it]) => sectionOf(it) === "done").sort(([, a], [, b]) => (Number(b.order) || 0) - (Number(a.order) || 0));
   const doneNodes = doneList.map(([id, it]) => updateItem(id, it, 0, 0));
   const cur = [...$("done-list").children];
