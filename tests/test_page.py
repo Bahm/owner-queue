@@ -307,7 +307,8 @@ class PageTest(unittest.TestCase):
         p.click("#item-g1 .opt[data-key='b']")
         p.wait_for_timeout(300)
         self.assertEqual(p.get_attribute("#item-g1 .opt[data-key='b']", "aria-checked"), "true")
-        self.assertIn("a time in the future", self.text("#status"))
+        self.assertIn("a time in the future", self.text("#unsafe"))
+        self.assertNotIn("a time in the future", self.text("#status"), "the status line stays free for save errors")
 
     def test_a_note_alone_is_an_answer(self):
         data = seed()

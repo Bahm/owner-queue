@@ -133,12 +133,12 @@ def load_state(slug):
     path = cache_root() / slug / "state.json"
     if not path.exists():
         die(f"No queue '{slug}' here ({path}). Run `queue.py init` first, or `queue.py status` to list queues.")
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def save_state(state):
     path = cache_root() / state["slug"] / "state.json"
-    path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n")
+    path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
 def strip_tags(s):
@@ -219,7 +219,7 @@ class Out:
         if data is not None:
             path = self.dir / collection / f"{doc_id}.json"
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(data, indent=1, ensure_ascii=False))
+            path.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
             entry["file_path"] = str(path)
             if len(json.dumps(data, ensure_ascii=False).encode()) > CAP - 8 * 1024:
                 die(f"{collection}/{doc_id} would be over the store's 256 KiB cap. Split it or move pictures to files.")
@@ -373,13 +373,19 @@ def lint_item(item, state=None):
         if not str(item.get("pick", "")).strip():
             warnings.append(f"{ref}: no `pick`: say which you recommend and why, in one line.")
         elif primaries == 1:
-            # A pick that opens with another choice's label contradicts the Recommended mark (Lectern's CA287, 2 December).
-            def opening(text, n):
-                return re.findall(r"[a-z0-9']+", str(text).lower())[:n]
-            pick = item.get("pick", "")
+            # A pick that opens with another choice than the Recommended one contradicts it (Lectern's CA287, 2 December:
+            # Recommended "Delete it", pick "Move it into its folder and keep it"). Only a whole label counts, and a label of
+            # one or two words only as the pick's whole first clause: matching opening words, or the words a pick shares
+            # with a label, refused eight right picks on this machine ("File it now" beside "Don't file it"; "Count it at 2"
+            # picked, beside "Count it at 2 now; look at why…").
+            def words(text):
+                return re.findall(r"[a-z0-9']+", str(text).lower().replace("\u2019", "'"))
+            pick = str(item.get("pick", ""))
+            opening = words(pick)
+            clause = words(re.split(r"[:;.!?\u2014\u2013]|\s-\s", pick, maxsplit=1)[0])
             def named(c):
-                n = min(2, len(opening(c.get("label", ""), 2)))
-                return n > 0 and opening(pick, n) == opening(c.get("label", ""), n)
+                label = words(c.get("label", ""))
+                return bool(label) and (clause == label if len(label) <= 2 else opening[:len(label)] == label)
             primary = next(c for c in choices if c.get("primary"))
             others = [c for c in choices if not c.get("primary") and named(c)]
             if others and not named(primary):
@@ -423,7 +429,11 @@ def lint_item(item, state=None):
     plain += [text for choice in choices for text in (choice.get("label"), choice.get("cost"), *listed(choice.get("pros")), *listed(choice.get("cons")))]
     lint_times(ref, [str(x) for x in plain if x], warnings)   # plain text on the page, never HTML: no tags to strip
     for where, text in item_texts(item, ref):
-        if where.split(".")[-1] not in HTML_FIELDS and text and PLAIN_TAG.search(str(text)):
+        tag = PLAIN_TAG.search(outside_code(text)) if where.split(".")[-1] not in HTML_FIELDS and text else None
+        if tag and re.fullmatch(r"</?code>", tag.group(0), re.I):
+            errors.append(f"{where}: <code> in plain text, which the page shows as written, tags and all. "
+                          "Write code in `backticks`, which the page shows as code.")
+        elif tag:
             errors.append(f"{where}: HTML in plain text, which the page shows as written, tags and all. "
                           + ("Write a link as [label](https://…) or the bare https:// address; the page makes it a link."
                              if where.endswith(" step") or where.endswith(".needs") else
@@ -431,14 +441,14 @@ def lint_item(item, state=None):
     for where, text in item_texts(item, ref):
         # A [label](https://…) link shows as a link only in a step's text and `needs`, and only on a page new enough to
         # draw it; anywhere else it shows raw, brackets and all (Server Queue SQ80, 2 December).
-        if where.split(".")[-1] in HTML_FIELDS or not text or not MD_LINK.search(str(text)):
+        if where.split(".")[-1] in HTML_FIELDS or not text or not MD_LINK.search(outside_code(text)):
             continue
         if not (where.endswith(" step") or where.endswith(".needs")):
             errors.append(f"{where}: a [label](https://…) link in plain text, which the page shows as written. "
                           "Put the link in `context` or `details` as <a href=\"https://…\">label</a>.")
         elif state is not None and not page_has(state, "step-links"):
             errors.append(f"{where}: a [label](https://…) link, but this queue's page is older than the one that shows "
-                          "links in steps, so it would show raw. Republish the page (`publish`), or put the link in `context`.")
+                          "links in steps, so it would show raw. Republish the page (`render`, publish, `published`), or put the link in `context`.")
     for s in steps:
         if re.fullmatch(r"\s*https?://\S+\s*", str(s.get("command", ""))):
             warnings.append(f"{ref}: a step's command is a link, which shows in a Copy box. Put it in the step's text as "
@@ -480,6 +490,12 @@ def lint_path(where, text, errors, fix="Put the text itself there"):
     found = lone_path(text)
     if found:
         errors.append(f"{where}: {found!r} is a file's name, and the page would show the name, not what the file holds. {fix}.")
+
+
+def outside_code(text):
+    """The text the page shows as text, not code: what lies outside paired backticks, as the page's withCode splits it."""
+    parts = str(text).split("`")
+    return " ".join(parts[0::2]) if len(parts) % 2 == 1 else str(text)
 
 
 def item_texts(item, ref):
@@ -602,7 +618,7 @@ def template_notice(state):
     if not state.get("publishedTemplate") or state["publishedTemplate"] == template_id():
         return ""
     try:
-        version = " " + json.loads((HERE.parents[2] / ".claude-plugin" / "plugin.json").read_text())["version"]
+        version = " " + json.loads((HERE.parents[2] / ".claude-plugin" / "plugin.json").read_text(encoding="utf-8"))["version"]
     except (OSError, ValueError, KeyError):
         version = ""
     return (f"\nA newer page{version} is available for {state['slug']}. Only the session that owns this queue publishes it: "
@@ -703,31 +719,46 @@ def cmd_verify(a):
     if a.store:
         listed = set(read_dir(Path(a.store), "items"))
         if listed:
-            unsent_report(state, listed)
+            unsent_report(state, listed, a.store)
         found = store_paths(a.store)
         if found:
             print(f"Fix: the page shows a file's name, not what the file holds, in {', '.join(found)}. "
                   "Write the text itself there (config, ask --version, or fyi and prune).")
 
 
-def unsent_asks(state, listed):
+def unsent_asks(state, listed, root=None):
     """Questions asked on this machine whose batch never reached the page: an `ask` folder under out/ set items/<id>,
     and the newest listing has no items/<id>. On Block4Block's marketing queue MK43's batch was printed and never
     sent, and nothing said so for two days (the owner, 2 December: "I feel we are missing things for me to review").
-    `listed` is the set of item ids in the listing. A ref acknowledged with `ack-unsent` is left out."""
+    `listed` is the set of item ids in the listing, saved in `root`. A ref acknowledged with `ack-unsent` is left out,
+    and so is an ask made after the listing was saved, which it can't hold yet (roc-ui's 420, asked half an hour after
+    the listing take-in read, 3 December)."""
     acked = {str(r).lower() for r in state.get("unsentAcked") or []}
+    saved = [f.stat().st_mtime for f in (Path(root) / "items").glob("*.json")] if root else []
+    listed_at = dt.datetime.fromtimestamp(min(saved), dt.timezone.utc) if saved else None
     missing = {}
     for d in sorted((cache_root() / state["slug"] / "out").glob("*-ask-*")):
         doc_id = d.name.split("-ask-", 1)[1]
-        if (d / "items" / f"{doc_id}.json").is_file() and doc_id not in listed and doc_id not in acked:
-            missing.setdefault(doc_id, d.name)
+        if not (d / "items" / f"{doc_id}.json").is_file() or doc_id in listed or doc_id in acked:
+            continue
+        try:
+            asked = dt.datetime.strptime(d.name.split("-", 1)[0], "%Y%m%dT%H%M%S%f").replace(tzinfo=dt.timezone.utc)
+        except ValueError:
+            asked = None
+        if listed_at and asked and asked > listed_at:
+            continue
+        try:
+            ref = json.loads((d / "items" / f"{doc_id}.json").read_text(encoding="utf-8")).get("ref")
+        except (OSError, ValueError):
+            ref = None
+        missing[doc_id] = str(ref or doc_id.upper())
     return missing
 
 
-def unsent_report(state, listed):
-    missing = unsent_asks(state, listed)
+def unsent_report(state, listed, root=None):
+    missing = unsent_asks(state, listed, root)
     if missing:
-        refs = ", ".join(k.upper() for k in sorted(missing, key=lambda k: (len(k), k)))
+        refs = ", ".join(missing[k] for k in sorted(missing, key=lambda k: (len(k), k)))
         print(f"WARNING: asked here, not on the page: {refs}. Their batch was printed but never sent. Send the batch in "
               f"each folder under out/ (or ask again), or, if one is settled another way, `queue.py ack-unsent "
               f"{state['slug']} REF…`.")
@@ -751,7 +782,7 @@ def text_arg(value, flag):
         return value
     path = Path(value[1:]).expanduser()
     try:
-        return path.read_text()
+        return path.read_text(encoding="utf-8")
     except OSError as e:
         die(f"{flag} {value}: can't read {path} ({e.strerror}). Not written.")
 
@@ -771,7 +802,7 @@ def cmd_config(a):
     if a.urgent:
         c.pop("urgent", None)
     if a.panels:
-        panels = json.loads(Path(a.panels).read_text())
+        panels = json.loads(Path(a.panels).read_text(encoding="utf-8"))
         errors, warnings = [], []
         for p in panels:
             lint_html(f"panel {p.get('id')}", p.get("html", ""), errors, warnings)
@@ -880,7 +911,7 @@ def reask_reply(state, a, doc_id, item, errors, warnings):
     owner, people = state.get("owner"), read_dir(root, "people")
     answers = {uid: read_dir(root, f"people/{uid}/answers").get(doc_id) for uid in uids}
     answers = {uid: ans for uid, ans in answers.items() if isinstance(ans, dict)}
-    decider, since = item.get("for", before.get("for")), str(before.get("askedAt") or "")
+    decider, since = item.get("for", before.get("for")), asked_at(before)
     notes = {}   # uid -> the time of their note in the round this re-ask ends, as `answers` would list it
     for uid, ans in answers.items():
         at = real_time(ans.get("at")) if str(ans.get("note", "")).strip() else None
@@ -929,7 +960,7 @@ def edit_removes(state, doc_id, item):
     stored = {}
     seen = Path((state.get("listing") or {}).get("dir") or "/nonexistent") / "items" / f"{doc_id}.json"
     try:
-        stored = json.loads(seen.read_text())
+        stored = json.loads(seen.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         pass
     removed = [f for f in EDIT_FIELDS if f not in item and stored.get(f) not in (None, "", [])]
@@ -941,7 +972,7 @@ def edit_removes(state, doc_id, item):
 def cmd_ask(a):
     state = load_state(a.slug)
     path = Path(a.file)
-    item = json.loads(path.read_text())
+    item = json.loads(path.read_text(encoding="utf-8"))
     new = a.version is None
     numbered = None
     if new:
@@ -1015,9 +1046,9 @@ def cmd_ask(a):
     if numbered:
         # Keep the number with the file, so running ask on it again (to fix it before sending) reuses it.
         try:
-            source = json.loads(path.read_text())
+            source = json.loads(path.read_text(encoding="utf-8"))
             source["ref"] = numbered
-            path.write_text(json.dumps(source, ensure_ascii=False, indent=1) + "\n")
+            path.write_text(json.dumps(source, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             note = f" Numbered {numbered}, written into {path.name}: ask on it again reuses the number."
         except OSError:
             note = f" Numbered {numbered}; add \"ref\": \"{numbered}\" to {path.name} before running ask on it again."
@@ -1193,7 +1224,7 @@ def read_dir(root, collection):
     docs = {}
     for f in sorted(folder.glob("*.json")):
         try:
-            body = json.loads(f.read_text())
+            body = json.loads(f.read_text(encoding="utf-8"))
         except ValueError:
             continue
         docs[f.stem] = body.get("data", body) if isinstance(body, dict) and set(body) >= {"data"} and "id" in body else body
@@ -1392,7 +1423,7 @@ def cmd_take_in(a):
     if not items:
         die(f"No items under {root}/items: list `items`, `people`, `receipts` and each `people/<uid>/answers` with out_dir {root} first.")
     note_listing(state, root)   # close's check reads it even if this run stops for pins
-    unsent_report(state, set(items))
+    unsent_report(state, set(items), root)
     if missing:
         die("List these with out_dir " + str(root) + " first: " + ", ".join(f"people/{u}/answers" for u in missing))
     if uids and not people:   # the page writes a person's record with their first answer
@@ -1431,7 +1462,7 @@ def cmd_take_in(a):
             if note:
                 keep = cache_root() / state["slug"] / "anything-else" / f"{t:%Y%m%dT%H%M%S}-{uid}.md"
                 keep.parent.mkdir(parents=True, exist_ok=True)
-                keep.write_text(note + "\n")
+                keep.write_text(note + "\n", encoding="utf-8")
                 if uid in free_versions:   # pinned, so a note typed since the listing isn't wiped
                     out.add("update", f"people/{uid}/answers", FREE_ID, {"note": "", "at": stamp(t)}, free_versions[uid])
                     kept.append((uid, keep, len(note)))
@@ -1544,7 +1575,7 @@ def cmd_lint(a):
     ok = True
     state = None
     for f in a.files:
-        body = json.loads(Path(f).read_text())
+        body = json.loads(Path(f).read_text(encoding="utf-8"))
         if "html" in body and "at" in body and "title" not in body:
             e, w = lint_feed(body)
         else:
@@ -1601,7 +1632,7 @@ def pc_split(text):
 
 def cmd_migrate(a):
     state = load_state(a.slug)
-    src = Path(a.source).read_text()
+    src = Path(a.source).read_text(encoding="utf-8")
     pc, vr, lede, needs = {}, {}, None, None
     if src.lstrip().startswith("{"):
         content = json.loads(src)
@@ -1703,7 +1734,7 @@ def cmd_migrate(a):
     errors, warnings = [], []
     for w in out.writes:
         if w["collection"] == "items":
-            e, wn = lint_item(json.loads(Path(w["file_path"]).read_text()), state)
+            e, wn = lint_item(json.loads(Path(w["file_path"]).read_text(encoding="utf-8")), state)
             errors += e
             warnings += [x for x in wn if "pick" not in x and "cost" not in x]
     report(errors, warnings, checklist=False)
@@ -1713,7 +1744,7 @@ def cmd_migrate(a):
         notes.append("The old status line, for `queue.py config --lede`: " + strip_tags(lede)[:300])
     if needs:
         p = cache_root() / state["slug"] / "migrated-needs-panel.json"
-        p.write_text(json.dumps([{"id": "needs", "title": "Needs you, in person", "html": needs}], ensure_ascii=False, indent=1))
+        p.write_text(json.dumps([{"id": "needs", "title": "Needs you, in person", "html": needs}], ensure_ascii=False, indent=1), encoding="utf-8")
         notes.append(f"The old \"Needs you, in person\" text is a panel in {p}: `queue.py config --panels {p}`.")
     if carried:
         notes.append("Answers not taken in yet, carried over as current answers for the queue's session to take in: "
@@ -1724,7 +1755,7 @@ def cmd_migrate(a):
                      "if only the owner answered on that queue.")
     if src.lstrip().startswith("{") and content.get("parked"):
         p = cache_root() / state["slug"] / "migrated-parked.json"
-        p.write_text(json.dumps(content["parked"], ensure_ascii=False, indent=1))
+        p.write_text(json.dumps(content["parked"], ensure_ascii=False, indent=1), encoding="utf-8")
         notes.append(f"The old page's parked notes are saved in {p}; 2.x has no place for them.")
     free = old_answers.get("free")
     if free and str(free.get("note", "")).strip():
@@ -1742,7 +1773,7 @@ def cmd_status(a):
     if not a.slug:
         root = cache_root()
         for f in sorted(root.glob("*/state.json")) if root.exists() else []:
-            s = json.loads(f.read_text())
+            s = json.loads(f.read_text(encoding="utf-8"))
             print(f"{s['slug']}: {s['title']}  {s.get('url') or '(not published)'}")
         return
     s = load_state(a.slug)

@@ -245,7 +245,7 @@ def main():
         return
     state = Path(a.state or Path.home() / ".cache" / "owner-queue" / "wake" / f"{a.key}.handled")
     state.parent.mkdir(parents=True, exist_ok=True)
-    handled = clean_time(state.read_text().strip()) if state.exists() else None
+    handled = clean_time(state.read_text(encoding="utf-8").strip()) if state.exists() else None
     want = key_prefix + "submitted"
     last = None
     while True:
@@ -256,7 +256,7 @@ def main():
         confirmed, last = submit is not None and submit == last, submit
         if confirmed and submit[0] != handled:
             at, by = submit
-            state.write_text(at)
+            state.write_text(at, encoding="utf-8")
             print(f"Owner Queue {a.key}: a submit at {at} by {by or 'unknown'}. This is only a doorbell. In this order, "
                   f"before any other work, even mid-task: 1. re-arm this watcher; 2. check the live page (queue.py verify); "
                   f"3. list the answers with out_dir and send the batch queue.py take-in prints (it closes every answered "
