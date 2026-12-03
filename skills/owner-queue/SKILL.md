@@ -113,7 +113,7 @@ Never set up a scheduled model check to watch a queue: the owner ruled that out.
 
 ## Changing the page
 
-**Only the session that owns a queue publishes it** (the owner, 18 October). A session that changes the template, such as one working on this skill, publishes its own queue and leaves the others to their owners; `Q answers` and `Q status` tell an owner when a newer page is available. To republish your own: `Q render <slug>`, then Artifact publish with the queue's `url` and `capabilities` from `Q capabilities`. **Right after each publish, `Q published <slug> <version id>`**, or the next wake check stops. Republish only for code changes; content changes are store writes. For a panel such as a playable build or downloads, see "Panels" in [reference.md](reference.md).
+**Only the session that owns a queue publishes it** (the owner, 18 October). A session that changes the template, such as one working on this skill, publishes its own queue and leaves the others to their owners; `Q answers` and `Q status` tell an owner when a newer page is available. To republish your own: `Q render <slug>`, then publish that file as it is, a whole document: with the Artifact tool, the queue's `url` and `capabilities` from `Q capabilities`; with the claude-artifacts tools, `publish_files` with the queue's slug, its live version from `get_artifact` as `base_version`, and the file `as` `index.html` (a republish keeps the capabilities). **Right after each publish, `Q published <slug> <version id>`**, or the next wake check stops. Republish only for code changes; content changes are store writes. For a panel such as a playable build or downloads, see "Panels" in [reference.md](reference.md).
 
 ## `migrate <queue URL>`
 

@@ -71,6 +71,8 @@ class QueueScript(unittest.TestCase):
         self.init()
         page = (self.tmp / "owner-queue/t/page.html").read_text(encoding="utf-8")
         self.assertIn("<title>Test &lt;Queue&gt;</title>", page)
+        self.assertTrue(page.startswith("<!doctype html><html><head><meta charset=utf8><meta name=viewport"), "a whole document")
+        self.assertTrue(page.endswith("</body></html>"))
         self.assertNotIn("__QUEUE_TITLE__", page)
         state = json.loads((self.tmp / "owner-queue/t/state.json").read_text(encoding="utf-8"))
         self.assertFalse(state["config"]["unsafe"]["unattendedWake"])

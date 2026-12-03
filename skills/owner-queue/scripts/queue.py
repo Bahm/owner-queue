@@ -36,6 +36,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "assets" / "owner-queue.html"
 TOKEN = "__QUEUE_TITLE__"
+# The document around the page, as the Artifact tool wrapped it at publish time. The claude-artifacts tools that replaced
+# it (3 December) publish a file as it is, and want a whole document: without this, the page lost its viewport.
+SKELETON = ('<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,'
+            'viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);'
+            'padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;'
+            'padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}'
+            '[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>\n', '</body></html>')
 FREE_ID = "anything-else"
 CLOSED_FIELDS = ("takenAt", "order", "outcome", "undo")
 # What only an open question says: closing or scheduling one deletes them, so a re-ask states them afresh.
@@ -622,7 +629,7 @@ def template_notice(state):
     except (OSError, ValueError, KeyError):
         version = ""
     return (f"\nA newer page{version} is available for {state['slug']}. Only the session that owns this queue publishes it: "
-            f"when it suits, `queue.py render {state['slug']}`, Artifact publish to its url, then `queue.py published`.")
+            f"when it suits, `queue.py render {state['slug']}`, publish that file to its url as it is, then `queue.py published`.")
 
 
 def render(state, force=True):
@@ -632,7 +639,7 @@ def render(state, force=True):
     out = cache_root() / state["slug"] / "page.html"
     if out.exists() and not force:
         die(f"{out} already exists.")
-    out.write_text(template.replace(TOKEN, html.escape(html.unescape(state["title"]))), encoding="utf-8")
+    out.write_text(SKELETON[0] + template.replace(TOKEN, html.escape(html.unescape(state["title"]))) + SKELETON[1], encoding="utf-8")
     state["renderedTemplate"] = template_id()
     m = FEATURES.search(template)
     # Keyed by the template, so a page published by an older copy of this script never counts as having them.
@@ -1792,8 +1799,9 @@ def cmd_render(a):
     state = load_state(a.slug)
     print(render(state))
     save_state(state)
-    print("Republish it with `url` set to the queue's URL and the capabilities from `queue.py capabilities`, "
-          "then record the new version with `queue.py published`.")
+    print("Republish it as it is, a whole document: with the Artifact tool, `url` set to the queue's URL and the capabilities "
+          "from `queue.py capabilities`; with claude-artifacts `publish_files`, the queue's slug and live version (`get_artifact`) "
+          "and this file `as` index.html, which keeps the capabilities. Then record the new version with `queue.py published`.")
 
 
 def lede_flags(p):
