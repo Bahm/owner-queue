@@ -286,6 +286,16 @@ class PageTest(unittest.TestCase):
         p.click("#item-g1 details.history > summary")
         self.assertIn("too vague", self.text("#item-g1 .history"))
 
+    def test_an_asked_at_in_the_future_still_takes_answers_and_says_so(self):
+        # The B4B collaborator, 3 December 2026: "can't select a choice". askedAt six hours ahead (local time marked Z).
+        data = seed()
+        data["items/g1"]["askedAt"] = iso(-360)
+        p = self.open(data)
+        p.click("#item-g1 .opt[data-key='b']")
+        p.wait_for_timeout(300)
+        self.assertEqual(p.get_attribute("#item-g1 .opt[data-key='b']", "aria-checked"), "true")
+        self.assertIn("a time in the future", self.text("#status"))
+
     def test_a_note_alone_is_an_answer(self):
         data = seed()
         data["people/u_owner"] = {"lastAnswerAt": iso(2)}

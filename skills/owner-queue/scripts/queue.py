@@ -1140,6 +1140,20 @@ def answer_uids(root):
     return uids, [u for u in uids if not (Path(root) / "people" / u / "answers").is_dir()]
 
 
+def asked_at(item):
+    """A question's askedAt as the page reads it: one ahead of the clock is a wrong stamp (written by hand, or local
+    time marked Z) and counts as unset, so answers typed now aren't taken for an earlier round (the B4B collaborator,
+    3 December 2026: "can't select a choice")."""
+    a = str(item.get("askedAt") or "")
+    t = parse_time(a) if a else None
+    return "" if t is not None and t > now() + dt.timedelta(minutes=2) else a
+
+
+def future_asked(items):
+    """Open questions whose askedAt is in the future."""
+    return sorted(it.get("ref") or i for i, it in items.items() if it.get("askedAt") and it.get("status") not in ("done",) and not asked_at(it))
+
+
 def take_in_plan(root, items, people, uids, owner, unsubmitted=()):
     """What take-in does with each finished answer in a listing, as (uid, item id, answer, what): "free" (Anything
     else), "again" (saved after its question was taken in), "input" (on a question someone else decides: it stays
@@ -1154,7 +1168,7 @@ def take_in_plan(root, items, people, uids, owner, unsubmitted=()):
             item, at = items.get(item_id), real_time(ans.get("at"))
             if not item or item.get("status") == "waiting" or (item.get("status") == "done" and not after_taken(item, at)):
                 continue
-            if at is None or (item.get("askedAt") and at < str(item["askedAt"])):
+            if at is None or (asked_at(item) and at < asked_at(item)):
                 continue
             label = choice_label(item, ans)
             if label is None or (not label and not str(ans.get("note", "")).strip()):
@@ -1232,6 +1246,10 @@ def cmd_answers(a):
         print("A status the page doesn't know (it shows these open, their answers still on them): " +
               ", ".join(f"{it.get('ref') or i} ({it['status']!s})" for i, it in sorted(stray_status.items())) +
               ". take-in closes those already taken in.")
+    wrong = future_asked(items)
+    if wrong:
+        print("askedAt in the future on " + ", ".join(wrong) + ": a wrong stamp (by hand, or local time marked Z). The page and this "
+              "listing count it as unset; correct it with `ask` (it writes UTC), or answers will read as old once that time passes.")
     for uid in uids:
         p = people.get(uid, {})
         sub, read = real_time(p.get("submittedAt")), real_time((receipts.get(uid) or {}).get("readAt"))
@@ -1266,7 +1284,7 @@ def cmd_answers(a):
                 print(f"- {item.get('ref') or item_id}: an answer without a valid time: ignored.")
                 continue
             late = after_taken(item, at)
-            if (item.get("askedAt") and at < str(item["askedAt"])) or (item.get("status") == "done" and not late):
+            if (asked_at(item) and at < asked_at(item)) or (item.get("status") == "done" and not late):
                 continue
             label = choice_label(item, ans)
             note = str(ans.get("note", "")).strip()

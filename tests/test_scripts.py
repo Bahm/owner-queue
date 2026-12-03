@@ -270,6 +270,17 @@ class QueueScript(unittest.TestCase):
             f = folder / f"{path}.json"; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(body))
         return folder
 
+    def test_an_asked_at_in_the_future_is_flagged_and_counts_as_unset(self):
+        # The B4B collaborator, 3 December 2026: "can't select a choice". A question written by hand with local time marked
+        # Z (06:45 at UTC+8) had an askedAt six hours ahead, so each pick read as an earlier round.
+        self.init()
+        d = self.listing({"items/g1": {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(-360)},
+                          "people/u_des": {"submittedAt": iso(0.5)},
+                          "people/u_des/answers/g1": {"choice": "", "choiceLabel": "", "note": "As now.", "at": iso(1)}})
+        r = self.run_q("answers", "t", d)
+        self.assertIn("askedAt in the future on G1", r.stdout)
+        self.assertIn("As now.", r.stdout, "the answer counts: the wrong stamp is taken as unset")
+
     def test_a_merge_handed_over_without_a_yours_step_warns(self):
         # The Lectern queue, 26 November: "then the front page PR comes to you to merge" went into an outcome, the status
         # line and chat, and no `yours` step carried it. The owner: "did you forget to utilize the owner queue for this?"
