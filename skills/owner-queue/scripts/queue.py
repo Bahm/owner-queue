@@ -241,6 +241,9 @@ class Out:
 
 # ---- lint --------------------------------------------------------------------
 HTML_FIELDS = ("context", "details", "html", "lede")
+MD_LINK = re.compile(r"\[[^\]\n]+\]\(\s*https?://", re.I)   # a Markdown link: drawn only in steps and `needs`
+# A tag from the HTML allowlist in a plain-text field, where the page shows it as written ("<Plugin>" or "a < b" is not one).
+PLAIN_TAG = re.compile(r"</?(?:a|b|i|u|s|em|strong|code|kbd|br|p|span|div|ul|ol|li|small|mark|q)(?:\s[^<>]*)?/?>", re.I)
 BAD_HTML = [
     (re.compile(r"<\s*script", re.I), "a <script> tag"),
     (re.compile(r"\son[a-z]+\s*=", re.I), "an event-handler attribute (on...=)"),
@@ -418,6 +421,27 @@ def lint_item(item, state=None):
     plain += [s.get("text") for s in steps]
     plain += [text for choice in choices for text in (choice.get("label"), choice.get("cost"), *listed(choice.get("pros")), *listed(choice.get("cons")))]
     lint_times(ref, [str(x) for x in plain if x], warnings)   # plain text on the page, never HTML: no tags to strip
+    for where, text in item_texts(item, ref):
+        if where.split(".")[-1] not in HTML_FIELDS and text and PLAIN_TAG.search(str(text)):
+            errors.append(f"{where}: HTML in plain text, which the page shows as written, tags and all. "
+                          + ("Write a link as [label](https://…) or the bare https:// address; the page makes it a link."
+                             if where.endswith(" step") or where.endswith(".needs") else
+                             "Put links and formatting in `context` or `details`, which take HTML."))
+    for where, text in item_texts(item, ref):
+        # A [label](https://…) link shows as a link only in a step's text and `needs`, and only on a page new enough to
+        # draw it; anywhere else it shows raw, brackets and all (Server Queue SQ80, 2 December).
+        if where.split(".")[-1] in HTML_FIELDS or not text or not MD_LINK.search(str(text)):
+            continue
+        if not (where.endswith(" step") or where.endswith(".needs")):
+            errors.append(f"{where}: a [label](https://…) link in plain text, which the page shows as written. "
+                          "Put the link in `context` or `details` as <a href=\"https://…\">label</a>.")
+        elif state is not None and not page_has(state, "step-links"):
+            errors.append(f"{where}: a [label](https://…) link, but this queue's page is older than the one that shows "
+                          "links in steps, so it would show raw. Republish the page (`publish`), or put the link in `context`.")
+    for s in steps:
+        if re.fullmatch(r"\s*https?://\S+\s*", str(s.get("command", ""))):
+            warnings.append(f"{ref}: a step's command is a link, which shows in a Copy box. Put it in the step's text as "
+                            f"[label](https://…), which the page shows as a link to press.")
     for c in choices:
         for field in ("label", "cost"):
             if re.search(r"data:[a-z]+/", str(c.get(field, "")), re.I):
