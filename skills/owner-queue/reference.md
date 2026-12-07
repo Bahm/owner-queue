@@ -28,7 +28,7 @@ A record is capped at 256 KiB. Questions stay small, and pictures go in files be
 
 | Field | Shown as |
 |---|---|
-| `ref`, `title` | Heading. `Q ask` numbers `ref` with the queue's prefix; the id is `ref` in lower case |
+| `ref`, `title` | Heading. `Q ask` numbers `ref` with the queue's prefix; the id is `ref` in lower case. A `ref` you give is text in quotes ("430", not 430) |
 | `ask` | The question, in plain words. Hidden when it repeats the title |
 | `context` | HTML (allowlist below): what the reader needs to decide, inside the question, opening with "In short:" |
 | `details` | HTML (allowlist below), folded under "More detail" after the options and closed until the reader opens it: what writing what shows cut and a careful reader might check (how numbers were found, history, links and sources), never what the pick rests on. Not counted in the words `ask` reports as showing. `ask` refuses it while the queue's published page predates the fold |

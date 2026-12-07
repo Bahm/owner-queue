@@ -313,6 +313,10 @@ def lint_item(item, state=None):
     status = item.get("status", "open")
     if status not in ("open", "waiting", "done"):
         errors.append(f"{ref}: status must be open, waiting or done.")
+    for field in ("ref", "id"):
+        # roc-ui's 430-436 went out as "ref": 430, and the next take-in failed on them (7 December).
+        if item.get(field) is not None and not isinstance(item[field], str):
+            errors.append(f"{ref}: `{field}` must be text in quotes, such as \"{item[field]}\", not a number.")
     if not str(item.get("title", "")).strip():
         errors.append(f"{ref}: no title.")
     for field, example in LIST_FIELDS.items():
@@ -539,7 +543,7 @@ def config_texts(c):
 def store_paths(root):
     """Where a store listing (config/page, items, feed) holds a page-shown text that is only a path."""
     texts = list(config_texts(read_dir(root, "config").get("page") or {}))
-    for doc_id, item in read_dir(root, "items").items():
+    for doc_id, item in read_items(root).items():
         texts += item_texts(item, item.get("ref") or doc_id) if isinstance(item, dict) else []
     texts += [(f"feed {doc_id}", entry.get("html")) for doc_id, entry in read_dir(root, "feed").items() if isinstance(entry, dict)]
     return [where for where, text in texts if lone_path(text)]
@@ -582,7 +586,7 @@ def owed_steps(state, texts, also=()):
     listing's open items, the steps `ask` wrote since (state["yours"]), and `also` (items about to be written)."""
     seen = state.get("listing") or {}
     root = Path(seen.get("dir") or "/nonexistent")
-    items = list(read_dir(root, "items").values()) if (root / "items").is_dir() else []
+    items = list(read_items(root).values()) if (root / "items").is_dir() else []
     yours = [i for i in [*items, *also] if i.get("group") == "yours" and i.get("status") != "done"]
     carried = set().union(*(pr_refs(json.dumps(i)) for i in yours)) if yours else set()
     written = state.get("yours") or {}   # a step written in this turn isn't in the listing yet
@@ -906,7 +910,7 @@ def reask_reply(state, a, doc_id, item, errors, warnings):
                             "with --reply \"…\" answering that note; or --no-reply when no note led to it or it asks nothing." + later)
         return None
     root = Path(a.answers)
-    before = read_dir(root, "items").get(doc_id)
+    before = read_items(root).get(doc_id)
     if before is None:
         die(f"No items/{doc_id} under {root}: list `items`, `people` and each `people/<uid>/answers` with out_dir {root} first.")
     if not (root / "people").is_dir():
@@ -1238,6 +1242,16 @@ def read_dir(root, collection):
     return docs
 
 
+def read_items(root):
+    """The questions under a listing. A ref the store holds as a number (roc-ui's 430-436, 7 December) reads as the
+    text `ask` writes, so joining, sorting and matching refs doesn't fail on it."""
+    items = read_dir(root, "items")
+    for item in items.values():
+        if isinstance(item, dict) and item.get("ref") is not None and not isinstance(item["ref"], str):
+            item["ref"] = str(item["ref"])
+    return items
+
+
 def answer_uids(root):
     """Everyone with answers under a listing, and those whose answers it doesn't hold yet."""
     uids = sorted(u for u in set(read_dir(root, "people")) | {p.name for p in (Path(root) / "people").glob("u_*") if p.is_dir()}
@@ -1300,7 +1314,7 @@ def unread_in_listing(state):
     root = Path(seen.get("dir") or "/nonexistent")
     if not (root / "items").is_dir():
         return None
-    items = read_dir(root, "items")
+    items = read_items(root)
     left = {i for _, i, _, what in take_in_plan(root, items, read_dir(root, "people"), answer_uids(root)[0], state.get("owner"))
             if what == "take"} - set(seen.get("handled") or [])
     return root, [items[i].get("ref") or i for i in sorted(left, key=lambda i: (len(i), i))]
@@ -1327,7 +1341,7 @@ def finished(uid, ans, owner, people, anyway=()):
 def cmd_answers(a):
     state = load_state(a.slug)
     root = Path(a.dir)
-    items = read_dir(root, "items")
+    items = read_items(root)
     people = read_dir(root, "people")
     receipts = read_dir(root, "receipts")
     owner = state.get("owner")
@@ -1423,7 +1437,7 @@ def cmd_take_in(a):
     The page shows the answers on a closed question, so they aren't copied; --outcome REF=TEXT adds what you'll do."""
     state = load_state(a.slug)
     root = Path(a.dir)
-    items, people, receipts = read_dir(root, "items"), read_dir(root, "people"), read_dir(root, "receipts")
+    items, people, receipts = read_items(root), read_dir(root, "people"), read_dir(root, "receipts")
     owner = state.get("owner")
     uids, missing = answer_uids(root)
     note_readers(state, uids)

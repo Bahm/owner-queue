@@ -1112,6 +1112,21 @@ class QueueScript(unittest.TestCase):
                             "a plan for an untaken question is refused")
         self.assertEqual([x for x in self.writes(r) if x["collection"] == "feed"], [], "take-in writes nothing under For information")
 
+    def test_a_ref_written_as_a_number(self):
+        # roc-ui, 7 December: `ask` took "ref": 430 and stored a number, and the next take-in failed joining refs.
+        self.init(prefix="")
+        r = self.run_q("ask", "t", self.item_file({**GOOD, "ref": 430}), ok=False)
+        self.assertIn('`ref` must be text in quotes, such as "430"', r.stdout + r.stderr)
+        self.assertEqual(self.writes(r), [])
+        d = self.listing({"items/430": {**GOOD, "ref": 430, "status": "open", "askedAt": iso(60)},
+                          "items/431": {**GOOD, "ref": 431, "status": "open", "askedAt": iso(60)},
+                          **owner_done(),
+                          "people/u_owner/answers/430": {"choice": "16", "choiceLabel": "16 m", "note": "", "at": iso(30)}})
+        self.assertIn("430", self.run_q("answers", "t", d).stdout)
+        r = self.run_q("take-in", "t", d, "--pins", "430=1")
+        g = [x for x in self.writes(r) if x["doc_id"] == "430"]
+        self.assertEqual(json.loads(Path(g[0]["file_path"]).read_text(encoding="utf-8"))["status"], "done")
+
     def test_take_in_repairs_a_status_the_page_doesnt_know(self):
         # A session that closed questions by hand wrote "closed"; the page showed them open with their answers (2.17.1).
         self.init()
