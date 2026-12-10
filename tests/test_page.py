@@ -734,15 +734,20 @@ class PageTest(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def test_numbers_in_options_and_page_links_work(self):
+        # In the top half and still for 300 ms. A fixed 700 ms wait failed once on a busy machine (10 December).
+        G3_LANDED = """() => {
+            const top = document.getElementById('item-g3').getBoundingClientRect().top, now = performance.now();
+            if (window.lastTop !== top) { window.lastTop = top; window.stillSince = now; }
+            return top >= 0 && top < innerHeight / 2 && now - window.stillSince > 300;
+        }"""
         data = seed()
         data["items/g2"]["choices"][0]["cons"] = ["Undoes G3."]
         data["items/g1"]["context"] = '<p>See <a href="#item-g3">the third one</a> and <a href="https://example.com/x">the docs</a>.</p>'
         p = self.open(data)
         link = p.locator("#item-g2 .opt[data-key='a'] a.qref", has_text="G3")
         self.assertEqual(link.count(), 1, "a question number in an option's cons is a link")
-        link.click(); p.wait_for_timeout(700)
+        link.click(); p.wait_for_function(G3_LANDED)
         self.assertEqual(p.get_attribute("#item-g2 .opt[data-key='a']", "aria-checked"), "false", "following the link picks nothing")
-        self.assertTrue(p.evaluate("(() => { const r = document.getElementById('item-g3').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight / 2; })()"))
         self.assertIn("G2", p.locator("#item-g3 .refby").inner_text())
         p.focus("#item-g2 .opt[data-key='b']"); p.keyboard.press("Enter")
         self.assertEqual(p.get_attribute("#item-g2 .opt[data-key='b']", "aria-checked"), "true", "Enter picks the focused option")
@@ -753,9 +758,8 @@ class PageTest(unittest.TestCase):
         self.assertEqual(own.get_attribute("data-item"), "g3")
         self.assertEqual(p.locator("#item-g1 .context a", has_text="the docs").get_attribute("target"), "_blank")
         p.evaluate("window.scrollTo(0, 0)")
-        own.click(); p.wait_for_timeout(700)
+        own.click(); p.wait_for_function(G3_LANDED)
         self.assertEqual(len(p.context.pages), 1)
-        self.assertTrue(p.evaluate("(() => { const r = document.getElementById('item-g3').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight / 2; })()"))
 
     def test_a_link_lands_when_the_host_sizes_the_frame_to_the_page(self):
         # Opening Done and unfolding the question a link points to grows the page after the scroll. A host that sizes the

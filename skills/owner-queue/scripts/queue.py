@@ -21,7 +21,7 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
       LEDE: --lede HTML|@FILE (the new status line, in the same batch) or --lede-holds, whenever the command changes
       which questions are open: a new question, a re-ask, close, wait, a take-in that closes one
     queue.py fyi SLUG HTML|@FILE [--allow-you]    a "For information" entry, stamped now
-    queue.py check-reported SLUG --since REF [--repo DIR]   fails if commits are newer than the last fyi
+    queue.py check-reported SLUG --since REF [--repo DIR]   fails if commits are newer than the last report
     queue.py prune SLUG [ID=VERSION ...]          no ids: print the query for old entries; ids: delete them
     queue.py answers SLUG DIR                     summarise answers saved with ArtifactData out_dir under DIR
     queue.py take-in SLUG DIR --pins "REF=V receipts/UID=V …" [--outcome REF=TEXT] [--reply REF=TEXT] [--free UID=V] LEDE
@@ -31,7 +31,7 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
     queue.py migrate SLUG SOURCE [--answers DIR]  turn a 1.x queue's content into 2.0 records
     queue.py status SLUG | capabilities | render SLUG
 """
-import hashlib, argparse, datetime as dt, html, json, os, re, secrets, sys, difflib
+import hashlib, argparse, datetime as dt, html, json, os, re, secrets, subprocess, sys, difflib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -738,6 +738,14 @@ def cmd_verify(a):
                   "Write the text itself there (config, ask --version, or fyi and prune).")
 
 
+def out_time(folder):
+    """When a folder under out/ was written, from the name Out gave it; None for one made by hand."""
+    try:
+        return dt.datetime.strptime(folder.name.split("-", 1)[0], "%Y%m%dT%H%M%S%f").replace(tzinfo=dt.timezone.utc)
+    except ValueError:
+        return None
+
+
 def unsent_asks(state, listed, root=None):
     """Questions asked on this machine whose batch never reached the page: an `ask` folder under out/ set items/<id>,
     and the newest listing has no items/<id>. On Block4Block's marketing queue MK43's batch was printed and never
@@ -753,10 +761,7 @@ def unsent_asks(state, listed, root=None):
         doc_id = d.name.split("-ask-", 1)[1]
         if not (d / "items" / f"{doc_id}.json").is_file() or doc_id in listed or doc_id in acked:
             continue
-        try:
-            asked = dt.datetime.strptime(d.name.split("-", 1)[0], "%Y%m%dT%H%M%S%f").replace(tzinfo=dt.timezone.utc)
-        except ValueError:
-            asked = None
+        asked = out_time(d)
         if listed_at and asked and asked > listed_at:
             continue
         try:
@@ -1210,32 +1215,49 @@ def cmd_fyi(a):
     out = Out(state, "fyi")
     out.add("set", "feed", "f" + t.strftime("%Y%m%dT%H%M%S%f"), entry)
     out.emit()
-    state["lastFyi"] = stamp(t)
-    save_state(state)
+
+
+def last_report(state):
+    """The newest thing written here that tells the owner something, as (when, what): a For information entry, a question
+    asked (not an edit to one), or an outcome. What was done about an answer goes in its outcome (the owner, O14), so
+    an `fyi` alone would ask for it twice. The status line isn't one: the next line replaces it, and the news with it."""
+    for d in sorted((cache_root() / state["slug"] / "out").glob("*-*"), reverse=True):
+        when, label = out_time(d), d.name.split("-", 1)[1]
+        if not when or not label.startswith(("fyi", "ask-", "close-", "take-in")):
+            continue
+        if any((d / "feed").glob("*.json")):
+            return when, "the last For information entry"
+        for item_id, item in read_items(d).items():
+            ref = (item.get("ref") if isinstance(item, dict) else None) or item_id.upper()
+            if isinstance(item, dict) and isinstance(item.get("askedAt"), str):
+                return when, f"{ref}, asked"
+            if isinstance(item, dict) and isinstance(item.get("outcome"), str) and item["outcome"].strip():
+                return when, f"{ref}'s outcome"
+    return None, None
 
 
 def cmd_check_reported(a):
-    """Fails when the repo has commits newer than this queue's last fyi: work the owner hasn't been told about."""
-    import subprocess
+    """Fails when the repo has commits newer than this queue's last report: work the owner hasn't been told about."""
     state = load_state(a.slug)
-    last = state.get("lastFyi")
-    r = subprocess.run(["git", "-C", a.repo, "log", "--format=%cI %h %s", f"{a.since}..HEAD"],
+    r = subprocess.run(["git", "-C", a.repo, "log", "--format=%ct %h %s", f"{a.since}..HEAD"],
                        capture_output=True, text=True, encoding="utf-8")
     if r.returncode:
         die(f"git log failed: {r.stderr.strip()}")
-    cutoff = dt.datetime.fromisoformat(last.replace("Z", "+00:00")) if last else None
-    unreported = []
-    for line in r.stdout.splitlines():
-        when, rest = line.split(" ", 1)
-        if cutoff is None or dt.datetime.fromisoformat(when) > cutoff:
-            unreported.append(rest)
+    commits = [line.split(" ", 1) for line in r.stdout.splitlines()]
+    if not commits:
+        print(f"Nothing to report: no commit since {a.since}.")
+        return
+    when, what = last_report(state)
+    last = f"{what}, {stamp(when)}" if when else "nothing reported yet"
+    unreported = [rest for at, rest in commits if when is None or int(at) > when.timestamp()]
     if unreported:
-        print(f"{len(unreported)} commit(s) since {a.since} are newer than the last fyi on {a.slug} "
-              f"({last or 'none yet'}):")
+        print(f"{len(unreported)} commit(s) since {a.since} are newer than the last report on {a.slug} ({last}):")
         for c in unreported:
             print("  " + c)
-        die("Report them: `fyi` for news, a question for a decision, and `config --lede` for the status line.")
-    print(f"Reported: no commit since {a.since} is newer than the last fyi ({last}).")
+        die("Report them: `fyi` for news, a question for a decision, or the outcome of the question they answer. "
+            "Then bring the status line up to date with `config --lede`, which doesn't count as a report.")
+    print(f"Reported: no commit since {a.since} is newer than the last report ({last}). This compares times only: "
+          "check that your reports cover them.")
 
 
 def cmd_prune(a):

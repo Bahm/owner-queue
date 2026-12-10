@@ -2,6 +2,7 @@
 """queue.py and queue_watch.py. Run: python3 -m unittest tests/test_scripts.py"""
 import atexit, contextlib, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, unittest
 import datetime as dt
+from unittest import mock
 from pathlib import Path
 
 # Every temp folder this run makes, ours and the scripts' and the browser's, goes in one folder removed when the run
@@ -295,21 +296,48 @@ class QueueScript(unittest.TestCase):
         self.assertIn("predates More detail", out(r))
         self.assertEqual(self.writes(r), [])
 
-    def test_check_reported_needs_a_fyi_after_the_last_commit(self):
+    def test_check_reported_needs_a_report_after_the_last_commit(self):
         # The owner, 10 December: a session built and decided things all day and reported them only in chat.
-        import tempfile, time
         self.init()
-        repo = tempfile.mkdtemp()
-        git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True, check=True)
-        git("init", "-q"); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
-        time.sleep(1.1)
-        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "built the alarm")
-        r = self.run_q("check-reported", "t", "--since", "HEAD~1", "--repo", repo, ok=False)
+        repo = self.tmp / "repo"; repo.mkdir()
+        def git(*args, at=None):
+            env = {**os.environ, **({"GIT_COMMITTER_DATE": at} if at else {})}
+            subprocess.run(["git", "-C", str(repo), "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *args],
+                           env=env, capture_output=True, check=True)
+        out = lambda r: r.stdout + r.stderr
+        check = lambda since, ok=True: self.run_q("check-reported", "t", "--since", since, "--repo", repo, ok=ok)
+        git("init", "-q"); git("commit", "-q", "--allow-empty", "-m", "base", at=iso(90))
+        self.assertIn("Nothing to report", check("HEAD").stdout)
+        git("commit", "-q", "--allow-empty", "-m", "built the alarm", at=iso(60))
+        r = check("HEAD~1", ok=False)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("built the alarm", r.stdout + r.stderr)
-        time.sleep(1.1)
+        self.assertIn("built the alarm", out(r))
+        self.assertIn("nothing reported yet", out(r))
+        self.run_q("config", "t", "--lede", "<b>10 December:</b> the alarm is built.")
+        self.assertNotEqual(check("HEAD~1", ok=False).returncode, 0, "the next status line replaces this one, and the news with it")
         self.run_q("fyi", "t", "<p>The silence alarm is built.</p>")
-        self.assertIn("Reported", self.run_q("check-reported", "t", "--since", "HEAD~1", "--repo", repo).stdout)
+        self.assertIn("the last For information entry", check("HEAD~1").stdout)
+        git("commit", "-q", "--allow-empty", "-m", "made it louder", at=iso(-60))
+        r = check("HEAD~2", ok=False)
+        self.assertIn("made it louder", out(r))
+        self.assertNotIn("built the alarm", out(r), "reported already")
+
+    def test_a_question_and_an_outcome_are_reports_too(self):
+        # 2.29.0 counted only an fyi, though it told the session to report a decision as a question, and what's done
+        # about an answer goes in its outcome, never under For information as well (the owner, O14).
+        q, state = load("queue"), {"slug": "t"}
+        self.init()
+        with mock.patch.dict(os.environ, self.env):
+            self.assertEqual(q.last_report(state), (None, None))
+            self.run_q("ask", "t", self.item_file(GOOD))
+            asked, what = q.last_report(state)
+            self.assertEqual(what, "G1, asked")
+            self.run_q("ask", "t", self.item_file({**GOOD, "ref": "G1", "priority": 2}), "--version", "1")
+            self.assertEqual(q.last_report(state), (asked, what), "an edit to a question tells the owner nothing new")
+            self.run_q("close", "t", "G1", "--version", "2", "--outcome", "Built: 16 m.")
+            closed, what = q.last_report(state)
+            self.assertEqual(what, "G1's outcome")
+            self.assertGreater(closed, asked)
 
     def test_status_line_and_fyi_stay_short(self):
         # The status line is one or two sentences (God Game's had grown to 1,606 words); For information is "a quick
