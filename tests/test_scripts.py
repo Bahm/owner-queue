@@ -295,6 +295,22 @@ class QueueScript(unittest.TestCase):
         self.assertIn("predates More detail", out(r))
         self.assertEqual(self.writes(r), [])
 
+    def test_check_reported_needs_a_fyi_after_the_last_commit(self):
+        # The owner, 10 December: a session built and decided things all day and reported them only in chat.
+        import tempfile, time
+        self.init()
+        repo = tempfile.mkdtemp()
+        git = lambda *a: subprocess.run(["git", "-C", repo, *a], capture_output=True, text=True, check=True)
+        git("init", "-q"); git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base")
+        time.sleep(1.1)
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "built the alarm")
+        r = self.run_q("check-reported", "t", "--since", "HEAD~1", "--repo", repo, ok=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("built the alarm", r.stdout + r.stderr)
+        time.sleep(1.1)
+        self.run_q("fyi", "t", "<p>The silence alarm is built.</p>")
+        self.assertIn("Reported", self.run_q("check-reported", "t", "--since", "HEAD~1", "--repo", repo).stdout)
+
     def test_status_line_and_fyi_stay_short(self):
         # The status line is one or two sentences (God Game's had grown to 1,606 words); For information is "a quick
         # FYI ... with anything technical collapsed by default" (the owner, 25 October).
