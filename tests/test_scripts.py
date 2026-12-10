@@ -563,7 +563,7 @@ class QueueScript(unittest.TestCase):
                 ("Read them from the re-take: it's the one take your count passes.", ["Read the five from the re-take", "Read them from the flagged takes, with the flag noted"]),
                 ("A budget with one raise per stage keeps it a puzzle.", ["Stage 1: the logs plus half again", "A budget only in stage 1, as designed"]),
                 ("File it now: a small, reviewed case.", ["The lead files it now from your account", "You file it yourself", "Don't file it"]),
-                ("After the test build: the designer plays both sooner.", ["After the test build, before the leaves’ other checks",
+                ("After the test build: a collaborator plays both sooner.", ["After the test build, before the leaves’ other checks",
                                                                           "Decide after playing the next test build"]),
                 ("Open all the time with !win 1 / !win 2: the numbers stay free.", ["Open all the time, for the next battle: !win 1 any time",
                                                                                     "Open all the time, with !1 and !2 themselves"]),
