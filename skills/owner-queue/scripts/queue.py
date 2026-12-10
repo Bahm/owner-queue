@@ -21,6 +21,7 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
       LEDE: --lede HTML|@FILE (the new status line, in the same batch) or --lede-holds, whenever the command changes
       which questions are open: a new question, a re-ask, close, wait, a take-in that closes one
     queue.py fyi SLUG HTML|@FILE [--allow-you]    a "For information" entry, stamped now
+    queue.py check-reported SLUG --since REF [--repo DIR]   fails if commits are newer than the last fyi
     queue.py prune SLUG [ID=VERSION ...]          no ids: print the query for old entries; ids: delete them
     queue.py answers SLUG DIR                     summarise answers saved with ArtifactData out_dir under DIR
     queue.py take-in SLUG DIR --pins "REF=V receipts/UID=V …" [--outcome REF=TEXT] [--reply REF=TEXT] [--free UID=V] LEDE
@@ -1209,6 +1210,32 @@ def cmd_fyi(a):
     out = Out(state, "fyi")
     out.add("set", "feed", "f" + t.strftime("%Y%m%dT%H%M%S%f"), entry)
     out.emit()
+    state["lastFyi"] = stamp(t)
+    save_state(state)
+
+
+def cmd_check_reported(a):
+    """Fails when the repo has commits newer than this queue's last fyi: work the owner hasn't been told about."""
+    import subprocess
+    state = load_state(a.slug)
+    last = state.get("lastFyi")
+    r = subprocess.run(["git", "-C", a.repo, "log", "--format=%cI %h %s", f"{a.since}..HEAD"],
+                       capture_output=True, text=True, encoding="utf-8")
+    if r.returncode:
+        die(f"git log failed: {r.stderr.strip()}")
+    cutoff = dt.datetime.fromisoformat(last.replace("Z", "+00:00")) if last else None
+    unreported = []
+    for line in r.stdout.splitlines():
+        when, rest = line.split(" ", 1)
+        if cutoff is None or dt.datetime.fromisoformat(when) > cutoff:
+            unreported.append(rest)
+    if unreported:
+        print(f"{len(unreported)} commit(s) since {a.since} are newer than the last fyi on {a.slug} "
+              f"({last or 'none yet'}):")
+        for c in unreported:
+            print("  " + c)
+        die("Report them: `fyi` for news, a question for a decision, and `config --lede` for the status line.")
+    print(f"Reported: no commit since {a.since} is newer than the last fyi ({last}).")
 
 
 def cmd_prune(a):
@@ -1868,6 +1895,8 @@ def main():
     p.add_argument("--version", type=int, required=True); lede_flags(p); p.set_defaults(fn=cmd_wait)
     p = sub.add_parser("fyi"); p.add_argument("slug"); p.add_argument("html")
     p.add_argument("--allow-you", action="store_true", help="keep a deliberate \"you\" in a shared queue's entry"); p.set_defaults(fn=cmd_fyi)
+    p = sub.add_parser("check-reported"); p.add_argument("slug"); p.add_argument("--since", required=True)
+    p.add_argument("--repo", default="."); p.set_defaults(fn=cmd_check_reported)
     p = sub.add_parser("prune"); p.add_argument("slug"); p.add_argument("ids", nargs="*"); p.set_defaults(fn=cmd_prune)
     p = sub.add_parser("answers"); p.add_argument("slug"); p.add_argument("dir"); p.add_argument("--unsubmitted", action="append", metavar="UID", help="also show that person's answers saved since their last Submit, when the owner asks"); p.set_defaults(fn=cmd_answers)
     p = sub.add_parser("take-in"); p.add_argument("slug"); p.add_argument("dir"); p.add_argument("--unsubmitted", action="append", metavar="UID", help="take in that person's answers saved since their last Submit, when the owner asks"); p.add_argument("--free", action="append", metavar="UID=VERSION", help="clear that person's Anything else, pinned to the version the listing showed"); p.add_argument("--outcome", action="append", metavar="REF=TEXT", help="what you'll do about that question's answer, shown on it"); p.add_argument("--reply", action="append", metavar="REF=TEXT", help="an answer shown under a collaborator's note on a question they don't decide"); p.add_argument("--pins", action="append", metavar='"REF=VERSION receipts/UID=VERSION …"', help="each answered question's and receipt's version, as the listing showed it"); lede_flags(p); p.set_defaults(fn=cmd_take_in)
