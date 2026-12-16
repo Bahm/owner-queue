@@ -1123,10 +1123,21 @@ function pendingSubmit(uid) {
   const p = people.get(uid); const at = p && realTime(p.submittedAt); if (!at) return null;
   const r = receipts.get(uid); return r && String(r.readAt || "") >= at ? null : at;
 }
+// Answers saved since this person's last Submit: Claude doesn't read them until they submit, so the button must not
+// read "Submit again", as if they were already sent (the owner, 16 December: two "merged" answers sat unread).
+function unsentAnswers(uid) {
+  const p = people.get(uid); const at = p && realTime(p.submittedAt); let n = 0;
+  for (const [id, a] of answers.get(uid) || new Map()) {
+    const saved = a && realTime(a.at); if (!saved || (at && saved <= at)) continue;
+    if (id === FREE_ID ? String(a.note || "").trim() : (items.get(id) && items.get(id).status !== "done" && (a.choice || String(a.note || "").trim()))) n++;
+  }
+  return n;
+}
 function renderSubmit() {
   const b = $("submitBtn"); b.disabled = !db || !me || readOnly || submitting;
   const mine = me && people.get(me); const r = me && receipts.get(me);
-  b.textContent = submitting ? "Submitting…" : mine && pendingSubmit(me) ? "Submit again" : "Submit answers";
+  const unsent = me ? unsentAnswers(me) : 0;
+  b.textContent = submitting ? "Submitting…" : unsent ? "Submit " + unsent + (unsent === 1 ? " new answer" : " new answers") : mine && pendingSubmit(me) ? "Submit again" : "Submit answers";
   const line = $("submitLine"); line.replaceChildren();
   if (mine && mine.submittedAt) {
     if (r && String(r.readAt || "") >= String(mine.submittedAt)) line.append(el("span", "", "Claude took in your answers on " + when(r.readAt) + "."));
@@ -1137,6 +1148,7 @@ function renderSubmit() {
       else how = "The owner sees this and passes it on.";
       line.append(el("span", "", "Submitted on " + when(mine.submittedAt) + ". " + how));
     }
+    if (unsent) line.append(el("span", "", (unsent === 1 ? "1 answer" : unsent + " answers") + " saved since then " + (unsent === 1 ? "isn't" : "aren't") + " sent yet: Claude reads them after you submit."));
   }
   for (const [uid] of people) {
     if (uid === me) continue; const at = pendingSubmit(uid); if (!at) continue;
