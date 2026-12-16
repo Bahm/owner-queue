@@ -588,6 +588,23 @@ class PageTest(unittest.TestCase):
         p = self.open(data)
         self.assertIn("Claude took in your answers on", self.text("#submitLine"))
 
+    def test_answers_saved_after_submit_are_not_called_sent(self):
+        data = seed()
+        data["people/u_owner"] = {"submittedAt": iso(30)}
+        data["people/u_owner/answers/g1"] = {"choice": "", "choiceLabel": "", "note": "merged", "at": iso(5)}
+        data["people/u_owner/answers/g2"] = {"choice": "", "choiceLabel": "", "note": "merged", "at": iso(4)}
+        p = self.open(data)
+        self.assertEqual(self.text("#submitBtn"), "Submit 2 new answers", "not \"Submit again\": these were never sent")
+        self.assertIn("2 answers saved since then aren't sent yet", self.text("#submitLine"))
+
+    def test_submit_again_when_nothing_new(self):
+        data = seed()
+        data["people/u_owner"] = {"submittedAt": iso(3)}
+        data["people/u_owner/answers/g1"] = {"choice": "", "choiceLabel": "", "note": "merged", "at": iso(5)}
+        p = self.open(data)
+        self.assertEqual(self.text("#submitBtn"), "Submit again")
+        self.assertNotIn("sent yet", self.text("#submitLine"))
+
     def test_unattended_wake_mirrors_owner_submits_only(self):
         data = seed()
         data["config/page"]["unsafe"] = {"unattendedWake": True, "collaboratorWake": False}
