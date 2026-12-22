@@ -35,7 +35,7 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
     queue.py migrate SLUG SOURCE [--answers DIR]  turn a 1.x queue's content into 2.0 records
     queue.py status SLUG | capabilities | render SLUG
 """
-import hashlib, argparse, datetime as dt, html, json, os, re, secrets, subprocess, sys, difflib
+import hashlib, argparse, datetime as dt, html, json, os, re, secrets, shutil, subprocess, sys, difflib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -53,6 +53,7 @@ CLOSED_FIELDS = ("takenAt", "order", "outcome", "undo")
 # What only an open question says: closing or scheduling one deletes them, so a re-ask states them afresh.
 OPEN_FIELDS = ("priority", "priorityReason", "blocking")
 FEED_HOURS = 48
+OUT_DAYS = 30
 REPLY_MAX = 300   # a reply to the note that led to a re-ask: one or two plain sentences
 FEATURES = re.compile(r"<!-- owner-queue page features: ([a-z ,-]*) -->")   # what a page can show, so the script knows
 BATCH_MAX = 50
@@ -160,8 +161,33 @@ def load_state(slug):
 
 
 def save_state(state):
+    """Written whole and then moved into place, so a command that reads it never sees half a file."""
     path = cache_root() / state["slug"] / "state.json"
-    path.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    part = path.with_name(f"state.json.{os.getpid()}.part")
+    part.write_text(json.dumps(state, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(part, path)
+
+
+def hold_lock(slug):
+    """One command at a time per queue, held until this one exits. The state file had no lock: eight `ask` runs at
+    once gave G2 twice and G3 three times, and one read a half-written file (the review, 22 December 2026)."""
+    folder = cache_root() / str(slug)
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", str(slug)) or not (folder / "state.json").exists():
+        return None
+    handle = open(folder / ".lock", "a+")
+    try:
+        import fcntl
+        fcntl.flock(handle, fcntl.LOCK_EX)
+    except ImportError:   # Windows
+        import msvcrt
+        handle.seek(0)
+        while True:
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+                break
+            except OSError:
+                pass
+    return handle
 
 
 def strip_tags(s):
@@ -239,6 +265,13 @@ class Out:
         self.state = state
         self.dir = cache_root() / state["slug"] / "out" / (now().strftime("%Y%m%dT%H%M%S%f") + "-" + label)
         self.writes = []
+        # Every command leaves a folder of the records it wrote, and none was ever removed: 4,607 across seven queues
+        # (the review, 22 December 2026). Those older than 30 days go; the unsent-ask check looks back that far.
+        cutoff = now() - dt.timedelta(days=OUT_DAYS)
+        for old in (self.dir.parent.iterdir() if self.dir.parent.is_dir() else []):
+            t = out_time(old)
+            if t and t < cutoff and old.is_dir():
+                shutil.rmtree(old, ignore_errors=True)
 
     def add(self, op, collection, doc_id, data=None, version=None):
         entry = {"op": op, "collection": collection, "doc_id": doc_id}
@@ -808,9 +841,27 @@ def cmd_adopt(a):
           "its version history first. The page this machine would publish is unknown until `queue.py render`.")
 
 
+def unsent_settings(state, before=None):
+    """Settings changed on this machine since the last `config-saved`: their batch may never have been sent. Any later
+    config write sends the whole config, so it would carry them, unattended wake included, without a word (the review,
+    22 December 2026). `before`: the config as it was before this command changed it."""
+    sent = state.get("configSent")
+    if sent is None:
+        return ""
+    now_c = before if before is not None else state["config"]
+    changed = sorted(k for k in set(sent) | set(now_c) if k != "lede" and sent.get(k) != now_c.get(k))
+    if not changed:
+        return ""
+    wake = (now_c.get("unsafe") or {}).get("unattendedWake")
+    return (f"\nThis write also sends settings changed on this machine since the last config-saved: {', '.join(changed)}"
+            + (" (unattended wake is ON)" if wake and "unsafe" in changed else "") +
+            ". If you didn't mean to send them, don't send this batch: set them back with `queue.py config` first.")
+
+
 def cmd_config_saved(a):
     state = load_state(a.slug)
     state["configVersion"] = int(a.version)
+    state["configSent"] = json.loads(json.dumps(state["config"]))
     save_state(state)
     print(f"config/page is at version {a.version}.")
 
@@ -919,6 +970,7 @@ def text_arg(value, flag):
 def cmd_config(a):
     state = load_state(a.slug)
     c = state["config"]
+    earlier_unsent = unsent_settings(state, json.loads(json.dumps(c)))
     a.lede, a.eyebrow = text_arg(a.lede, "--lede"), text_arg(a.eyebrow, "--eyebrow")
     if a.lede is not None:
         c["lede"] = a.lede
@@ -974,7 +1026,7 @@ def cmd_config(a):
     save_state(state)
     out = Out(state, "config")
     out.add("set", "config", "page", c, a.version if a.version is not None else state.get("configVersion"))
-    note = "Then `queue.py config-saved SLUG VERSION` with the version the write returns."
+    note = "Then `queue.py config-saved SLUG VERSION` with the version the write returns." + earlier_unsent
     if unsafe.get("unattendedWake"):
         note += ("\nUnattended wake is ON. Arm the watcher as a background task: python3 "
                  f"{HERE / 'queue_watch.py'} --key {state['queueKey']} --artifact-id {state.get('artifactId') or 'ID'}")
@@ -1291,7 +1343,7 @@ def add_lede(state, out, lede):
     state["config"]["lede"] = lede
     save_state(state)
     out.add("set", "config", "page", state["config"], state.get("configVersion"))
-    return " Then `queue.py config-saved SLUG VERSION` with the version the config/page write returns."
+    return " Then `queue.py config-saved SLUG VERSION` with the version the config/page write returns." + unsent_settings(state)
 
 
 def cmd_wait(a):
@@ -1510,28 +1562,51 @@ def future_asked(items):
     return sorted(it.get("ref") or i for i, it in items.items() if it.get("askedAt") and it.get("status") not in ("done",) and not asked_at(it))
 
 
+def earlier(a, b):
+    """a is before b, as times: compared as text, "…00.5Z" and "…00.123456Z" sort wrongly, and an answer in the same
+    second as a re-ask could be hidden (the review, 22 December 2026)."""
+    ta, tb = parse_time(a), parse_time(b)
+    return bool(ta and tb and ta < tb)
+
+
+def answer_fate(uid, item_id, ans, items, people, owner, unsubmitted=()):
+    """What an answer is, by the one rule `answers`, `take-in`, `close` and `wait` all use: "writing" (saved since its
+    writer's last Submit), "free" (Anything else), "unknown" (no such question), "no-time", "old" (an earlier round,
+    or a closed question's answer already taken in), "bad-choice", "cleared", "again" (saved after its question was
+    taken in), "input" (on a question someone else decides) or "take". A Scheduled question's answer is taken like
+    an open one's: `answers` listed it and `take-in` skipped it, so it was listed forever (the review, 22 December 2026)."""
+    if not finished(uid, ans, owner, people, unsubmitted):
+        return "writing"
+    if item_id == FREE_ID:
+        return "free"
+    item = items.get(item_id)
+    if item is None:
+        return "unknown"
+    at = real_time(ans.get("at"))
+    if at is None:
+        return "no-time"
+    if (item.get("status") == "done" and not after_taken(item, at)) or earlier(at, asked_at(item)):
+        return "old"
+    label = choice_label(item, ans)
+    if label is None:
+        return "bad-choice"
+    if not label and not str(ans.get("note", "")).strip():
+        return "cleared"
+    if item.get("status") == "done":
+        return "again"
+    decider = item.get("for")
+    return "input" if decider and (decider == "owner") != (uid == owner) else "take"
+
+
 def take_in_plan(root, items, people, uids, owner, unsubmitted=()):
     """What take-in does with each finished answer in a listing, as (uid, item id, answer, what): "free" (Anything
     else), "again" (saved after its question was taken in), "input" (on a question someone else decides: it stays
     open) or "take" (closed). close asks it too, so the two never disagree on what take-in would close."""
     for uid in uids:
         for item_id, ans in sorted(read_dir(root, f"people/{uid}/answers").items()):
-            if not finished(uid, ans, owner, people, unsubmitted):
-                continue   # still being written: Submit is their "done"
-            if item_id == FREE_ID:
-                yield uid, item_id, ans, "free"
-                continue
-            item, at = items.get(item_id), real_time(ans.get("at"))
-            if not item or item.get("status") == "waiting" or (item.get("status") == "done" and not after_taken(item, at)):
-                continue
-            if at is None or (asked_at(item) and at < asked_at(item)):
-                continue
-            label = choice_label(item, ans)
-            if label is None or (not label and not str(ans.get("note", "")).strip()):
-                continue   # a choice the question doesn't have, or cleared
-            decider = item.get("for")
-            yield uid, item_id, ans, ("again" if item.get("status") == "done" else
-                                      "input" if decider and (decider == "owner") != (uid == owner) else "take")
+            what = answer_fate(uid, item_id, ans, items, people, owner, unsubmitted)
+            if what in ("free", "again", "input", "take"):
+                yield uid, item_id, ans, what
 
 
 def note_listing(state, root, handled=()):
@@ -1584,7 +1659,7 @@ def finished(uid, ans, owner, people, anyway=()):
     if uid in anyway:
         return True
     sub, at = real_time((people.get(uid) or {}).get("submittedAt")), real_time(ans.get("at"))
-    return bool(sub and at and at <= sub)
+    return bool(sub and at) and not earlier(sub, at)
 
 
 SAFE_ID = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9_.-]{0,199}")
@@ -1681,7 +1756,7 @@ def cmd_answers(a):
     stray_status = unknown_status(items)
     if stray_status:
         print("A status the page doesn't know (it shows these open, their answers still on them): " +
-              ", ".join(f"{it.get('ref') or i} ({it['status']!s})" for i, it in sorted(stray_status.items())) +
+              ", ".join(f"{it.get('ref') or i} ({shown_status(it['status'])})" for i, it in sorted(stray_status.items())) +
               ". take-in closes those already taken in.")
     wrong = future_asked(items)
     if wrong:
@@ -1690,7 +1765,7 @@ def cmd_answers(a):
     for uid in uids:
         p = people.get(uid, {})
         sub, read = real_time(p.get("submittedAt")), real_time((receipts.get(uid) or {}).get("readAt"))
-        unread = bool(sub) and not (read and read >= sub)
+        unread = bool(sub) and not (read and not earlier(read, sub))
         flag = "SUBMITTED, not yet read" if unread else ("submitted, read" if sub else "not submitted")
         allowed = uid == owner or (state["config"].get("unsafe", {}).get("collaboratorWake"))
         print(f"\n== {who(uid)}: {flag}" + (f" at {sub}" if sub else "") +
@@ -1698,10 +1773,11 @@ def cmd_answers(a):
         answers = read_dir(root, f"people/{uid}/answers")
         writing = []
         for item_id, ans in sorted(answers.items()):
-            if not finished(uid, ans, owner, people, a.unsubmitted or ()):
+            what = answer_fate(uid, item_id, ans, items, people, owner, a.unsubmitted or ())
+            if what == "writing":
                 if item_id == FREE_ID and str(ans.get("note", "")).strip():
                     writing.append("Anything else")
-                elif item_id in items and (items[item_id].get("status") not in ("done", "waiting") or after_taken(items[item_id], real_time(ans.get("at")))) \
+                elif item_id in items and (items[item_id].get("status") != "done" or after_taken(items[item_id], real_time(ans.get("at")))) \
                         and (ans.get("choice") or str(ans.get("note", "")).strip()):
                     writing.append(items[item_id].get("ref") or item_id)
                 continue
@@ -1713,23 +1789,23 @@ def cmd_answers(a):
                           quoted(note, 600, path) + ("; save it before clearing." if len(note) > 600 else ""))
                 continue
             item = items.get(item_id)
-            if item is None:
+            if what == "unknown":
                 print("- An answer to a question that isn't on the queue: ignored.")   # its id is theirs to write: not printed
                 continue
-            at = real_time(ans.get("at"))
-            if at is None:
+            if what == "no-time":
                 print(f"- {item.get('ref') or item_id}: an answer without a valid time: ignored.")
                 continue
-            late = after_taken(item, at)
-            if (asked_at(item) and at < asked_at(item)) or (item.get("status") == "done" and not late):
+            if what in ("old", "cleared"):
                 continue
             label = choice_label(item, ans)
             note = str(ans.get("note", "")).strip()
-            if not label and label is not None and not note:
-                continue   # cleared
+            late = what == "again"
             shown = "(a choice that isn't on the question: ignored)" if label is None else label or "(no choice, a note)"
+            decider = "the owner" if item.get("for") == "owner" else "the collaborator it's for"
             print(f"- {item.get('ref') or item_id} {item.get('title') or ''}: {shown}" +
                   (f" (saved after it was taken in at {real_time(item.get('takenAt'))}, so not yet acted on: take-in takes it in again)" if late else "") +
+                  (f" (input only: {decider} decides this one)" if what == "input" else "") +
+                  (" (Scheduled: take-in takes it in and closes it)" if what == "take" and item.get("status") == "waiting" else "") +
                   ("\n    note, their words: " + quoted(note, 1500, root / "people" / uid / "answers" / f"{item_id}.json") if note else ""))
         if writing:
             print(f"- Still writing, saved since their last Submit, so not shown or taken in: {', '.join(writing)}. " +
@@ -1743,6 +1819,12 @@ def cmd_answers(a):
 # The statuses the page knows. Any other (a hand-written "closed", a typo) showed the question as open, its answers
 # still on it, though Claude had taken them in (three questions "lingering" on a shared queue).
 STATUSES = ("open", "waiting", "done")
+
+
+def shown_status(value):
+    """A status as printed: a plain word as written, anything else only described, since a status is text anyone with
+    the owner's access could have written and the session reads it."""
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z][A-Za-z _-]{0,19}", value) else "not a plain word"
 
 
 def unknown_status(items):
@@ -1784,8 +1866,14 @@ def cmd_take_in(a):
                 "--free <uid>=<its version>. Nothing written.")
         return rest if rest.startswith("u_") else id_for(state, rest)
     # Versions the listing kept (`listed`) pin what they can by themselves; --pins overrides them.
+    given = [(k, v) for k, _, v in (p.partition("=") for p in " ".join(a.pins or []).replace(",", " ").split())]
+    bad = [f"{k}={v}" for k, v in given if not re.fullmatch(r"[1-9][0-9]{0,15}|new", v)] + \
+          [pair for pair in a.free or [] if not re.fullmatch(r"u_[A-Za-z0-9_-]+=[1-9][0-9]{0,15}", pair)]
+    if bad:   # a bad pin stopped take-in with a traceback (the review, 22 December 2026)
+        die("A pin is the record's version as the listing showed it, a whole number (=new for a receipt that doesn't "
+            f"exist yet): {', '.join(bad)}. Nothing written.")
     pins = {**read_versions(root, "items"), **{u: v for u, v in read_versions(root, "receipts").items()},
-            **{pin_key(k): v for k, _, v in (p.partition("=") for p in " ".join(a.pins or []).replace(",", " ").split())}}
+            **{pin_key(k): v for k, v in given}}
     for uid in uids:
         v = read_versions(root, f"people/{uid}/answers").get(FREE_ID)
         if v is not None and uid not in free_versions:
@@ -1835,8 +1923,10 @@ def cmd_take_in(a):
     stray_status = unknown_status(items)
     repair = [i for i, it in stray_status.items() if it.get("takenAt") and i not in taken]
     unrepaired = [it.get("ref") or i for i, it in stray_status.items() if not it.get("takenAt") and i not in taken]
-    unread = [uid for uid in uids if real_time((people.get(uid) or {}).get("submittedAt"))
-              and not ((receipts.get(uid) or {}).get("readAt", "") >= real_time(people[uid]["submittedAt"]))]
+    def read_since(uid):
+        read, sub = real_time((receipts.get(uid) or {}).get("readAt")), real_time((people.get(uid) or {}).get("submittedAt"))
+        return bool(read) and not earlier(read, sub)
+    unread = [uid for uid in uids if real_time((people.get(uid) or {}).get("submittedAt")) and not read_since(uid)]
     need = [items[i].get("ref") or i for i in [*taken, *marks, *repair] if i not in pins] + \
         [u for u in unread if (u in receipts or not receipts_listed) and u not in pins]
     if need:
@@ -1849,6 +1939,8 @@ def cmd_take_in(a):
         data = {"status": "done", "takenAt": stamp(read_at), "order": int(t.timestamp()), **{f: {"__delete__": True} for f in OPEN_FIELDS}}
         if plans.get(item_id):
             data["outcome"] = plans[item_id]
+        if item_id in marks:   # a collaborator's note read in the same take-in: its read mark and reply go with the close
+            data["read"] = marks[item_id]
         out.add("update", "items", item_id, data, pins[item_id])
         (state.get("yours") or {}).pop(item_id, None)
         if item_id not in again:
@@ -1863,7 +1955,7 @@ def cmd_take_in(a):
     for item_id, read in marks.items():
         if item_id not in taken and item_id not in repair:
             out.add("update", "items", item_id, {"read": read}, pins[item_id])
-    stray = [ref for ref in replies if ref not in marks and ref not in taken]
+    stray = [items.get(ref, {}).get("ref") or ref for ref in replies if ref not in marks]
     if stray:
         die("--reply for questions without a collaborator's input to answer: " + ", ".join(stray) + ".")
     stray = [ref for ref in plans if ref not in taken]
@@ -1884,7 +1976,7 @@ def cmd_take_in(a):
               "(a save already on its way when they closed). Act on that answer as on any other; --outcome replaces the old outcome.")
     if repair:
         print("Done again: " + ", ".join(items[i].get("ref") or i for i in repair) + ", closed with a status the page doesn't know "
-              f"({', '.join(sorted({str(stray_status[i]['status']) for i in repair}))}), so it showed them open with their answers. "
+              f"({', '.join(sorted({shown_status(stray_status[i]['status']) for i in repair}))}), so it showed them open with their answers. "
               "Close only with take-in or close, never by writing a status by hand.")
     if unrepaired:
         print("A status the page doesn't know, on questions never taken in: " + ", ".join(unrepaired) +
@@ -1915,7 +2007,7 @@ def cmd_clear_free(a):
     state = load_state(a.slug)
     out = Out(state, "clear-free")
     out.add("update", f"people/{a.uid}/answers", FREE_ID, {"note": "", "at": stamp()}, a.version)
-    out.emit("Say under For information that it was taken in (queue.py fyi).")
+    out.emit("Nothing goes under For information: the sender's receipt (queue.py receipt) says it was taken in.")
 
 
 def cmd_lint(a):
@@ -2220,6 +2312,7 @@ def main():
     p = sub.add_parser("capabilities"); p.set_defaults(fn=cmd_capabilities)
     p = sub.add_parser("render"); p.add_argument("slug"); p.set_defaults(fn=cmd_render)
     a = ap.parse_args()
+    lock = hold_lock(a.slug) if getattr(a, "slug", None) else None   # noqa: F841, released when the process exits
     a.fn(a)
 
 

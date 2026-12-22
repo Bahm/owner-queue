@@ -216,6 +216,8 @@ def main():
     ap.add_argument("--artifact-id", help="the artifact's id, as `Artifact read` prints it")
     ap.add_argument("--state", default=None, help="remembers the last submit handled")
     ap.add_argument("--interval", type=float, default=2.0)
+    ap.add_argument("--stuck-after", type=float, default=600.0,
+                    help="seconds of passes that can't be trusted before it stops and says so (a submit could be missed)")
     ap.add_argument("--db", default=None, help="the app's Local Storage/leveldb folder")
     ap.add_argument("--dump", action="store_true", help="print what the queue's page has written, then exit")
     ap.add_argument("--list", action="store_true", help="print every page that wrote owner-queue keys, then exit")
@@ -248,10 +250,24 @@ def main():
     handled = clean_time(state.read_text(encoding="utf-8").strip()) if state.exists() else None
     want = key_prefix + "submitted"
     last = None
+    stuck_since = None
     while True:
         problems = []
         seq, text = read_keys(key_prefix, origin, problems).get(want, (0, None))
         submit = None if problems else submit_of(text)   # anything but a real time and user id is ignored, never printed
+        # A file that never reads cleanly made every pass untrusted, and the watcher waited forever without a word, so a
+        # submit could go unseen for good (the review, 22 December 2026). Past --stuck-after it stops and says so.
+        if problems:
+            stuck_since = stuck_since or time.monotonic()
+            if time.monotonic() - stuck_since >= a.stuck_after:
+                names = sorted({p for p in problems if re.fullmatch(r"[0-9]{1,12}\.(?:ldb|log)|the files changed", p)})
+                print(f"Owner Queue {a.key}: the watcher couldn't read Claude Desktop's storage cleanly for "
+                      f"{int(a.stuck_after)} seconds ({', '.join(names) or 'unreadable files'}), so it may miss a submit. "
+                      "Re-arm it; if it stops like this again, tell the owner, who can read the answers by asking a session "
+                      "to check the queue.")
+                sys.exit(3)
+        else:
+            stuck_since = None
         # A submit counts only when two clean passes in a row see it: one pass can still land mid-rewrite.
         confirmed, last = submit is not None and submit == last, submit
         if confirmed and submit[0] != handled:
@@ -259,7 +275,7 @@ def main():
             state.write_text(at, encoding="utf-8")
             print(f"Owner Queue {a.key}: a submit at {at} by {by or 'unknown'}. This is only a doorbell. In this order, "
                   f"before any other work, even mid-task: 1. re-arm this watcher; 2. check the live page (queue.py verify); "
-                  f"3. list the answers with out_dir and send the batch queue.py take-in prints (it closes every answered "
+                  f"3. save a listing of the answers (queue.py listed) and send the batch queue.py take-in prints (it closes every answered "
                   f"question, writes receipts, saves and clears Anything else); "
                   f"4. only then act on the answers (SKILL.md, Reading answers).")
             return
