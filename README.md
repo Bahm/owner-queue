@@ -31,6 +31,8 @@ To update, run `claude plugin marketplace update owner-queue`, then `claude plug
 
 If another command already uses the name, run it as `/owner-queue:owner-queue`.
 
+The plugin also adds one hook. In a session that has used the skill, it refuses `AskUserQuestion` and a question or buttons in the desktop app's next-step box, and says to put the question on the queue: you answer there, not in a prompt that waits for you. Sessions that haven't used the skill are left alone, and if the hook can't run (no `python3`), the call goes through.
+
 ## The page
 
 - **Needs you, in person:** steps only you can take, shown only once they're ready. Each has what you'll need, numbered steps with Copy buttons, and a prompt to paste into the chat.
