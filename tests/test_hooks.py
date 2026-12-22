@@ -50,6 +50,10 @@ class NoPrompt(unittest.TestCase):
         other = self.transcript({"type": "user", "message": "fix the login page"})
         self.assertIsNone(self.run_hook(BOX, {**ASK, **RECAP}, other), "a project with no queue keeps the app's box")
         self.assertIsNone(self.run_hook("AskUserQuestion", {"questions": []}, other))
+        # Every session lists the installed skills, this one by name: a scratch session of 30 October with no queue matched.
+        listed = self.transcript({"type": "attachment", "attachment": {"type": "skill_listing", "content":
+                                  "- owner-queue:owner-queue: Use when the user runs /owner-queue, asks to create, attach to …"}})
+        self.assertIsNone(self.run_hook(BOX, {**ASK, **RECAP}, listed), "the skill listed, never used")
         self.assertIsNone(self.run_hook(BOX, {**ASK, **RECAP}, self.tmp / "missing.jsonl"), "an unreadable transcript passes")
         self.assertIsNone(self.run_hook(BOX, None, q, raw="not json"))
 
