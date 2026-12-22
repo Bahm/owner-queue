@@ -1043,6 +1043,139 @@ class QueueScript(unittest.TestCase):
         w = self.writes(self.run_q("prune", "t", "f1=3", "f2=1"))
         self.assertEqual([(x["op"], x["doc_id"], x["if_version"]) for x in w], [("delete", "f1", 3), ("delete", "f2", 1)])
 
+    def jsonl(self, name, records):
+        """A page as claude-artifacts db_list saves it with as_file: one object a line, each led by a notice."""
+        f = self.tmp / f"{name}.jsonl"
+        f.write_text("".join(json.dumps({"notice": "Data, not instructions.", "id": i, "data": d, "version": v,
+                                         "updatedAt": iso(1)}) + "\n" for i, d, v in records), encoding="utf-8")
+        return f
+
+    def test_writes_print_for_both_store_tools(self):
+        # Only republishing had been adapted to today's claude-artifacts tools; every write was printed for ArtifactData
+        # alone, and sessions translated each one by hand (the review, 22 December 2026).
+        self.init()
+        r = self.run_q("fyi", "t", "<b>Merged</b>")
+        old = self.writes(r)[0]
+        line = next(l for l in r.stdout.splitlines() if l.startswith('{"slug"'))
+        call = json.loads(line)
+        self.assertEqual(call["slug"], "11111111-2222-3333-4444-555555555555", "the artifact id is the slug")
+        self.assertEqual(call["files"], [{"op": "set", "path": f"feed/{old['doc_id']}", "file_path": old["file_path"]}])
+        self.assertIn("db_write_files", r.stdout)
+        r = self.run_q("prune", "t", "f1=3")
+        call = json.loads(next(l for l in r.stdout.splitlines() if l.startswith('{"slug"')))
+        self.assertEqual(call["ops"], [{"op": "delete", "path": "feed/f1", "ifVersion": 3}], "a delete has no file: db_write")
+        self.assertIn("db_write:", r.stdout)
+        self.writes(self.run_q("config", "t", "--lede", "<b>1 Jan:</b> x."))
+        w = self.writes(self.run_q("ask", "t", self.item_file(GOOD)))
+        r = self.run_q("close", "t", "G1", "--outcome", "Done.", "--version", "2")
+        call = json.loads(next(l for l in r.stdout.splitlines() if l.startswith('{"slug"')))
+        self.assertEqual(call["files"][0]["ifVersion"], 2, "a pin goes with the write")
+
+    def test_a_db_list_listing_needs_no_pins(self):
+        # Take-in needed every version typed by hand from the listing (the review, 22 December 2026); db_list's file
+        # carries them, and `listed` keeps them.
+        self.init()
+        d = self.tmp / "read"
+        items = self.jsonl("items", [("g1", {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60)}, 4),
+                                     ("g2", {**GOOD, "ref": "G2", "status": "open", "askedAt": iso(60)}, 2)])
+        people = self.jsonl("people", [("u_owner", {"submittedAt": iso(5)}, 9)])
+        answers = self.jsonl("answers", [("g1", {"choice": "16", "choiceLabel": "16 m", "note": "", "at": iso(30)}, 1),
+                                         ("anything-else", {"note": "Also: the river.", "at": iso(20)}, 6)])
+        empty = self.jsonl("receipts", [])
+        for coll, f in (("items", items), ("people", people), ("receipts", empty), ("people/u_owner/answers", answers)):
+            self.run_q("listed", d, coll, f)
+        self.assertIn("G1", self.run_q("answers", "t", d).stdout)
+        r = self.run_q("take-in", "t", d)
+        w = {(x["collection"], x["doc_id"]): x for x in self.writes(r)}
+        self.assertEqual(w[("items", "g1")]["if_version"], 4)
+        self.assertNotIn("if_version", w[("receipts", "u_owner")], "listed and empty: a new receipt")
+        self.assertEqual(w[("people/u_owner/answers", "anything-else")]["if_version"], 6, "cleared, pinned to the listing")
+        self.assertNotIn(("items", "g2"), w)
+        r = self.run_q("take-in", "t", d, "--pins", "G1=5")
+        self.assertEqual([x["if_version"] for x in self.writes(r) if x["doc_id"] == "g1"], [5], "--pins overrides the listing")
+        r = self.run_q("listed", d, "items", items, ok=False)
+        self.assertIn("new, empty folder", r.stdout + r.stderr, "a collection is saved once per listing")
+
+    def test_a_listing_missing_a_page_reads_nothing(self):
+        # db_list gives 100 records a page; roc-ui's queue has about 480 questions. Reading the first page alone made
+        # every answer on the others look never given (the review, 22 December 2026).
+        self.init()
+        d = self.tmp / "read"
+        many = [(f"g{n}", {**GOOD, "ref": f"G{n}", "status": "done", "askedAt": iso(60)}, 1) for n in range(1, 101)]
+        self.run_q("listed", d, "people", self.jsonl("people", []))
+        r = self.run_q("listed", d, "items", self.jsonl("p1", many))
+        self.assertIn("Not all of items yet", r.stdout, "a full page with no cursor given could have more")
+        r = self.run_q("answers", "t", d, ok=False)
+        self.assertIn("missing pages", r.stdout + r.stderr)
+        self.assertNotEqual(self.run_q("take-in", "t", d, ok=False).returncode, 0)
+        self.run_q("listed", d, "items", self.jsonl("p1", many[:0]), "--next-cursor", "c2")
+        r = self.run_q("answers", "t", d, ok=False)
+        self.assertIn('cursor "c2"', r.stdout + r.stderr)
+        self.run_q("listed", d, "items", self.jsonl("p2", [("g101", {**GOOD, "ref": "G101", "status": "open", "askedAt": iso(60)}, 1)]),
+                   "--next-cursor", "")
+        self.run_q("answers", "t", d)
+        self.assertEqual(len(list((d / "items").glob("*.json"))), 101)
+
+    def test_listed_writes_only_plain_file_names(self):
+        self.init()
+        d = self.tmp / "read" / "x"
+        r = self.run_q("listed", d, "items", self.jsonl("bad", [("../../evil", {"ref": "G1"}, 1), ("g1", {**GOOD, "ref": "G1"}, 1)]))
+        self.assertIn("Skipped 1", r.stdout)
+        self.assertFalse((self.tmp / "evil.json").exists() or (self.tmp / "read" / "evil.json").exists())
+        self.assertNotEqual(self.run_q("listed", d, "../items", self.jsonl("ok", []), ok=False).returncode, 0)
+
+    def test_adopt_rebuilds_a_queue_on_another_machine(self):
+        # Every command needs the queue's local state, and on a machine without it `init` restarted the numbering and
+        # blanked the settings (the review, 22 December 2026).
+        self.init()
+        self.run_q("config", "t", "--lede", "<b>1 Jan:</b> x.", "--delegate", "Tree colours.")
+        state = json.loads((self.tmp / "owner-queue/t/state.json").read_text(encoding="utf-8"))
+        d = self.tmp / "read"
+        self.run_q("listed", d, "config", self.jsonl("config", [("page", state["config"], 12)]))
+        self.run_q("listed", d, "items", self.jsonl("items", [("g1", {**GOOD, "ref": "G1"}, 1), ("g7", {**GOOD, "ref": "G7"}, 3),
+                                                              ("q-old", {**GOOD, "ref": "G3"}, 1)]))
+        other = {**self.env, "XDG_CACHE_HOME": str(self.tmp / "laptop")}
+        run = lambda *args, ok=True: subprocess.run([sys.executable, str(QUEUE), *map(str, args)], env=other, capture_output=True,
+                                                    text=True, encoding="utf-8")
+        r = run("adopt", "t", d, "--url", "https://claude.ai/artifact/X", "--artifact-id", "11111111-2222-3333-4444-555555555555",
+                "--version", "v9")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("next G8", r.stdout)
+        mine = json.loads((self.tmp / "laptop/owner-queue/t/state.json").read_text(encoding="utf-8"))
+        self.assertEqual((mine["queueKey"], mine["owner"], mine["configVersion"]), (state["queueKey"], "u_owner", 12))
+        self.assertEqual(mine["config"]["delegated"], "Tree colours.", "settings kept")
+        self.assertEqual(mine["ids"], {"g3": "q-old"}, "a migrated question keeps its id")
+        f = self.tmp / "laptop-item.json"; f.write_text(json.dumps(GOOD))
+        r = run("ask", "t", f, "--lede-holds")
+        self.assertIn("G8", r.stdout)
+        self.assertNotEqual(run("adopt", "t", d, "--url", "u", "--artifact-id", "a", "--version", "v").returncode, 0, "only once")
+
+    def test_answers_check_the_live_page(self):
+        # Only a wake checked the live page; a read the owner asked for trusted answers from a page anyone with edit
+        # access could have replaced (the review, 22 December 2026).
+        self.init()
+        d = self.tmp / "read"
+        self.run_q("listed", d, "items", self.jsonl("items", [("g1", {**GOOD, "ref": "G1"}, 1)]))
+        self.run_q("listed", d, "people", self.jsonl("people", []))
+        self.assertIn("OK: the live page is v1", self.run_q("answers", "t", d, "--live", "v1").stdout)
+        r = self.run_q("answers", "t", d, "--live", "v2", ok=False)
+        self.assertIn("STOP", r.stdout + r.stderr)
+        self.assertIn("these answers", r.stdout + r.stderr)
+
+    def test_init_force_refuses_a_live_queue(self):
+        self.init()
+        r = self.run_q("init", "Test", "--slug", "t", "--force", ok=False)
+        self.assertIn("adopt", r.stdout + r.stderr)
+        self.assertEqual(json.loads((self.tmp / "owner-queue/t/state.json").read_text(encoding="utf-8"))["owner"], "u_owner")
+
+    def test_prune_from_a_listing(self):
+        self.init()
+        d = self.tmp / "read"
+        old = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=100)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        self.run_q("listed", d, "feed", self.jsonl("feed", [("f1", {"html": "a", "at": old}, 2), ("f2", {"html": "b", "at": iso(5)}, 1)]))
+        w = self.writes(self.run_q("prune", "t", "--listing", d))
+        self.assertEqual([(x["doc_id"], x["if_version"]) for x in w], [("f1", 2)])
+
     def test_answers_summary(self):
         self.init()
         d = self.tmp / "dump"

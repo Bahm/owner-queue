@@ -20,7 +20,7 @@ Store rules, declared at publish (`Q capabilities` prints the whole declaration)
  {"path": "people/{self}", "write": "interact"}]
 ```
 
-Everyone who can open the queue reads everything. Only the owner writes questions, settings, For information and receipts. ArtifactData writes as the owner. Each person writes only under `people/<their own id>`, and the store enforces that. So who answered and who submitted is the record's path, which nobody can fake. A value written inside a record could be faked.
+Everyone who can open the queue reads everything. Only the owner writes questions, settings, For information and receipts. The session's store tools (`db_write_files`, or ArtifactData) write as the owner. Each person writes only under `people/<their own id>`, and the store enforces that. So who answered and who submitted is the record's path, which nobody can fake. A value written inside a record could be faked.
 
 A record is capped at 256 KiB. Questions stay small, and pictures go in files beside the page.
 

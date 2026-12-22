@@ -6,7 +6,7 @@ Maintained at [Bahm/owner-queue](https://github.com/Bahm/owner-queue), forked fr
 
 ## Requirements
 
-- Claude Code signed in to claude.ai, with the Artifact and ArtifactData tools. A queue is a private artifact with a data store, so without those tools the skill can't publish one.
+- Claude Code signed in to claude.ai, with the claude-artifacts tools (`publish_files`, `db_list`, `db_write_files` and the rest), or the older Artifact and ArtifactData tools. A queue is a private artifact with a data store, so without one of those the skill can't publish one.
 - `python3`, standard library only.
 
 ## Install
@@ -59,10 +59,10 @@ The waking is done by `queue_watch.py`, which reads the copy of the queue open i
 
 ## How it works
 
-- `skills/owner-queue/scripts/queue.py` is the session's tool. It writes each change to the store as files and prints the ArtifactData `batch` that sends them, so the queue's content stays out of the conversation. It checks every question against the rules in SKILL.md (one Recommended, both sides argued, a priority and a reason, real timestamps, no pasted-in pictures, only fields the page shows), counts the words a question shows, and lists the checks it can't make.
+- `skills/owner-queue/scripts/queue.py` is the session's tool. It writes each change to the store as files and prints the `db_write_files` call that sends them (and the ArtifactData `batch`, for sessions with the older tool), so the queue's content stays out of the conversation. It reads answers from a listing saved with `queue.py listed`, which keeps each record's version and stops while a page of the listing is missing. On a machine that doesn't have a queue's local state, `queue.py adopt` rebuilds it from the store. It checks every question against the rules in SKILL.md (one Recommended, both sides argued, a priority and a reason, real timestamps, no pasted-in pictures, only fields the page shows), counts the words a question shows, and lists the checks it can't make.
 - `skills/owner-queue/assets/owner-queue.html` is the page. Content lives in the artifact's store: one record per question and one per For information entry, plus settings, receipts, and each person's answers under their own id. Changing a question never republishes the page.
 - `skills/owner-queue/reference.md` documents every field, the store's access rules and the security model.
-- `tests/` has the page tests (Playwright with Chromium, against a stand-in store) and the script tests: `python3 -m unittest discover tests`. The page tests need `pip install playwright` and `playwright install chromium`; without them, the page tests fail to import and the script tests still run.
+- `tests/` has the page tests (Playwright with Chromium, against a stand-in store) and the script tests: `python3 -m unittest discover -s tests`. GitHub runs them on every push and pull request, with a check that a change to what ships comes with a new version. The page tests need `pip install playwright` and `playwright install chromium`; without them, the page tests fail to import and the script tests still run.
 
 ## License
 
