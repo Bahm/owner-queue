@@ -90,7 +90,7 @@ class PageTest(unittest.TestCase):
         cls.browser.close()
         cls.pw.stop()
 
-    def open(self, data=None, cfg=None, width=1000, height=900, url=None, touch=False):
+    def open(self, data=None, cfg=None, width=1000, height=900, url=None, touch=False, init=None):
         self.ctx = self.browser.new_context(viewport={"width": width, "height": height}, timezone_id=getattr(self, "ctx_tz", "UTC"),
                                             is_mobile=touch, has_touch=touch)
         boot = ("if (window === window.top && !sessionStorage.getItem('__mockdb')) {"
@@ -98,6 +98,8 @@ class PageTest(unittest.TestCase):
                 f"sessionStorage.setItem('__mockcfg', {json.dumps(json.dumps(cfg or {}))}); }}")
         self.ctx.add_init_script(boot)
         self.ctx.add_init_script(MOCK)
+        if init:
+            self.ctx.add_init_script(init)
         self.page = self.ctx.new_page()
         self.errors = []
         self.page.on("pageerror", lambda e: self.errors.append(str(e)))
@@ -581,6 +583,39 @@ class PageTest(unittest.TestCase):
         self.assertIsNone(p.evaluate("localStorage.getItem('owner-queue:test-1234:submitted')"), "no unattended wake without the flag")
         self.assertTrue(p.locator("#unsafe").is_hidden())
 
+    def test_submit_waits_for_every_answer_to_land(self):
+        """Submit said "Submitted." when the answer's save had failed, and on a slow save wrote the Submit mark first, so a
+        session woken by it could miss the answer (the review, 22 December 2026)."""
+        p = self.open()
+        p.evaluate("window.__mockFailPath = 'people/u_owner/answers/g1'")
+        p.fill("#note-g1", "typed just before submitting")
+        p.click("#submitBtn")
+        p.wait_for_timeout(300)
+        self.assertIn("Not submitted", self.text("#status"))
+        self.assertIsNone(self.store("people/u_owner/answers/g1"))
+        self.assertFalse((self.store("people/u_owner") or {}).get("submittedAt"))
+        p.evaluate("window.__mockFailPath = null; window.__mockDelay = {'people/u_owner/answers/': 400}")
+        p.click("#submitBtn")
+        p.wait_for_timeout(900)
+        self.assertEqual(self.text("#status"), "Submitted.")
+        writes = p.evaluate("window.__writes.map(w => w.path)")
+        self.assertLess(writes.index("people/u_owner/answers/g1"), max(i for i, w in enumerate(writes) if w == "people/u_owner"))
+        self.assertEqual(self.store("people/u_owner/answers/g1")["note"], "typed just before submitting")
+        self.errors.clear()   # the failed save is reported on the page, as it should be
+
+    def test_saving_before_the_people_list_loads_keeps_the_submit(self):
+        """A draft saved on load, before the people list arrived, wrote this person's whole record and erased their Submit;
+        the script then read every answer as unfinished (the review, 22 December 2026)."""
+        data = seed()
+        submitted = iso(10)
+        data["people/u_owner"] = {"submittedAt": submitted, "lastAnswerAt": iso(11)}
+        draft = {"choice": "b", "choiceLabel": "G2 option B", "note": "typed on the last visit", "at": iso(5)}
+        p = self.open(data, init="window.__mockSubDelay = {people: 500};"
+                                 f"localStorage.setItem('oq:draft:g2', {json.dumps(json.dumps(draft))});")
+        p.wait_for_timeout(900)
+        self.assertEqual(self.store("people/u_owner/answers/g2")["note"], "typed on the last visit")
+        self.assertEqual(self.store("people/u_owner").get("submittedAt"), submitted)
+
     def test_receipt(self):
         data = seed()
         data["people/u_owner"] = {"submittedAt": iso(10)}
@@ -871,6 +906,44 @@ class PageTest(unittest.TestCase):
         self.assertTrue(p.locator(".play-frame iframe").get_attribute("src").endswith("game/build.html"))
         p.click("text=Bad")
         self.assertEqual(p.locator(".play-frame iframe").count(), 1)
+
+    def test_play_links_are_read_as_the_browser_reads_them(self):
+        """A tab written as &#9; let javascript: past the check and the click ran it; "/\\evil.example" framed another
+        site (the review, 22 December 2026)."""
+        data = seed()
+        data["config/page"]["panels"] = [{"id": "play", "title": "Try the game", "html":
+            '<p><button data-play="java&#9;script:window.top.__pwned=1">Tab</button> '
+            '<button data-play="/\\evil.example/x.html">Slash</button> '
+            '<button data-play=" java&#10;script:window.top.__pwned=2">Newline</button> '
+            '<a href="java&#9;script:window.top.__pwned=3">Link</a></p>'}]
+        p = self.open(data)
+        for name in ("Tab", "Slash", "Newline"):
+            p.click(f"button:has-text('{name}')")
+        p.wait_for_timeout(200)
+        self.assertEqual(p.locator(".play-frame iframe").count(), 0)
+        self.assertIsNone(p.evaluate("window.__pwned || null"))
+        self.assertIsNone(p.locator(".panel a", has_text="Link").get_attribute("href"))
+
+    def test_only_the_people_a_question_is_for_answer_it(self):
+        """Collaborators' notes on questions only the owner decides counted in the owner's tally: three took "Needs you: 4"
+        to 1 (the review, 22 December 2026)."""
+        data = seed()
+        for ref in ("g1", "g2", "g3"):
+            data["items/" + ref]["for"] = "owner"
+            data[f"people/u_des/answers/{ref}"] = {"choice": "b", "choiceLabel": "B", "note": "do B", "at": iso(5)}
+        data["people/u_des"] = {"lastAnswerAt": iso(5)}
+        p = self.open(data)
+        self.assertIn("Needs you: 4", self.text("#tally"))
+        self.assertFalse(p.evaluate("document.querySelector('#item-g1').classList.contains('is-answered')"))
+        p.click("#item-g1 .opt[data-key='a']")
+        p.wait_for_timeout(200)
+        self.assertIn("Needs you: 3", self.text("#tally"))
+        self.assertIn("1 answered", self.text("#tally"))
+
+    def test_blocked_browser_storage_still_loads(self):
+        """With browser storage blocked, the page stopped on "Loading the queue" (the review, 22 December 2026)."""
+        p = self.open(init="Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});")
+        self.assertIn("Needs you: 4", self.text("#tally"))
 
     def test_panel_sections_open_and_close(self):
         data = seed()

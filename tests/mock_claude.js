@@ -11,20 +11,26 @@
   const depth = (p) => p.split("/").length;
   function snap(p) { const d = data[p]; return { id: p.split("/").pop(), exists: d !== undefined, data: () => clone(d), metadata: { fromCache: false, hasPendingWrites: false } }; }
   function colDocs(path) { return Object.keys(data).filter((p) => p.startsWith(path + "/") && depth(p) === depth(path) + 1).sort().map(snap); }
+  // __mockSubDelay ({path: ms}) holds back a listener's snapshots, as a slow network does: the real store gives no order.
   function deliver(l) {
     setTimeout(() => {
       if (!listeners.includes(l)) return;
       if (l.kind === "col") { const docs = colDocs(l.path); l.fn({ docs, size: docs.length, empty: !docs.length, docChanges: () => [], metadata: {} }); }
       else l.fn(snap(l.path));
-    }, 0);
+    }, (window.__mockSubDelay || {})[l.path] || 0);
   }
   function notify(path) {                // only the listeners a write concerns, as the real store does
     const parent = path.split("/").slice(0, -1).join("/");
     for (const l of [...listeners]) if (l.path === path || l.path === parent) deliver(l);
   }
   function log(entry) { window.__writes = (window.__writes || []).concat([entry]); }
+  // __mockFail fails every write; __mockFailPath (a path prefix) and __mockDelay ({prefix: ms}) fail or slow some, so a
+  // test can show what a page does when one save fails or lands late (the real store gives no order between documents).
   async function guard(path) {
     if (window.__mockFail) throw window.__mockFail;
+    const slow = Object.entries(window.__mockDelay || {}).find(([prefix]) => path.startsWith(prefix));
+    if (slow) await new Promise((r) => setTimeout(r, slow[1]));
+    if (window.__mockFailPath && path.startsWith(window.__mockFailPath)) throw { code: "unavailable_for_test", message: "failed for the test" };
     const me = cfg.me === undefined ? "u_owner" : cfg.me;
     const owner = cfg.isOwner === undefined ? true : cfg.isOwner;
     if (!owner && !(path === "people/" + me || path.startsWith("people/" + me + "/"))) throw { code: "invalid_argument", message: "refused by the access rules" };
@@ -34,7 +40,8 @@
       id: path.split("/").pop(), path,
       get: async () => snap(path),
       set: async (d) => { await guard(path); data[path] = clone(d); save(); log({ op: "set", path, d: clone(d) }); notify(path); },
-      update: async (d) => { await guard(path); data[path] = { ...(data[path] || {}), ...clone(d) }; save(); log({ op: "update", path, d: clone(d) }); notify(path); },
+      // As the real store: update merges, and refuses a record that doesn't exist.
+      update: async (d) => { await guard(path); if (data[path] === undefined) throw { code: "invalid_argument", message: "no such document" }; data[path] = { ...data[path], ...clone(d) }; save(); log({ op: "update", path, d: clone(d) }); notify(path); },
       delete: async () => { await guard(path); delete data[path]; save(); log({ op: "delete", path }); notify(path); },
       onSnapshot: (fn) => { const l = { kind: "doc", path, fn }; listeners.push(l); deliver(l); return () => listeners.splice(listeners.indexOf(l), 1); },
       collection: (sub) => colRef(path + "/" + sub),

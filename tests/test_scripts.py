@@ -953,6 +953,66 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("Why is it so steep?", self.run_q("answers", "t", listing(late, iso(2), body["takenAt"])).stdout,
                          "listed once: once taken in again, it isn't listed")
 
+    def test_an_answer_changed_between_the_listing_and_take_in_is_listed_again(self):
+        """take-in stamped takenAt with its own run time, so an answer changed after the listing was older than the close
+        and never listed again; a Submit in that gap read as read (the review, 22 December 2026)."""
+        self.init()
+        d = self.listing({"items/g1": {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60)},
+                          "people/u_owner": {"submittedAt": iso(20)},
+                          "people/u_owner/answers/g1": {"choice": "16", "choiceLabel": "16 m", "note": "", "at": iso(30)}})
+        listed = time.time() - 600
+        for f in d.rglob("*.json"):
+            os.utime(f, (listed, listed))
+        r = self.run_q("take-in", "t", d, "--pins", "G1=1 receipts/u_owner=new")
+        w = {x["collection"]: json.loads(Path(x["file_path"]).read_text(encoding="utf-8")) for x in self.writes(r)}
+        self.assertLess(w["items"]["takenAt"], iso(9.9))
+        self.assertLess(w["receipts"]["readAt"], iso(9.9), "a Submit after the listing isn't marked read")
+        changed = self.listing({"items/g1": {**GOOD, "ref": "G1", "status": "done", "askedAt": iso(60), "takenAt": w["items"]["takenAt"]},
+                                "people/u_owner": {"submittedAt": iso(4)},
+                                "receipts/u_owner": w["receipts"],
+                                "people/u_owner/answers/g1": {"choice": "8", "choiceLabel": "8 m", "note": "", "at": iso(5)}})
+        out = self.run_q("answers", "t", changed).stdout
+        self.assertIn("G1 Height level: 8 m (saved after it was taken in", out)
+        self.assertIn("SUBMITTED, not yet read", out)
+
+    def test_malformed_records_are_skipped_not_fatal(self):
+        """Anyone with edit access can write any record. One that is a list, text or null, or holds a number where text
+        belongs, stopped answers, take-in, close and wait for everyone (the review, 22 December 2026)."""
+        self.init()
+        good = {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60)}
+        records = {"items/g1": good, "items/g2": [1, 2], "items/g3": "text", "items/g4": None,
+                   "items/g5": {**GOOD, "ref": ["G5"], "status": 7, "askedAt": 5, "choices": "a", "for": [], "takenAt": {}},
+                   "people/u_owner": {"submittedAt": iso(1)}, "people/u_des": [], "people/u_bad": {"submittedAt": ["x"]},
+                   "receipts/u_owner": "read", "receipts/u_des": {"readAt": 3},
+                   "people/u_owner/answers/g1": {"choice": "16", "note": 42, "at": iso(30)},
+                   "people/u_owner/answers/g5": {"choice": ["a"], "note": {"x": 1}, "at": 1},
+                   "people/u_owner/answers/anything-else": {"note": 12345, "at": iso(30)},
+                   "people/u_des/answers/g1": "x", "people/u_bad/answers/g1": {"choice": None, "note": None, "at": None}}
+        d = self.listing(records)
+        r = self.run_q("answers", "t", d)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("G1 Height level: 16 m", r.stdout)
+        self.assertIn("Skipped 3 records under items/", r.stderr)
+        r = self.run_q("take-in", "t", d, "--pins", "G1=1 receipts/u_owner=1", "--free", "u_owner=1", ok=None)
+        self.assertNotIn("Traceback", r.stderr + r.stdout)
+        self.assertIn("G1", r.stdout)
+        for args in (("close", "t", "G1", "--outcome", "Done.", "--version", "1"), ("wait", "t", "G1", "--version", "1")):
+            r = self.run_q(*args, ok=None)
+            self.assertNotIn("Traceback", r.stderr + r.stdout, args)
+
+    def test_lint_reads_links_as_a_browser_does(self):
+        """A tab written as &#9; hid javascript: from lint, and the page ran it; "/\\evil.example" framed another site
+        (the review, 22 December 2026)."""
+        bad = ['<button data-play="java&#9;script:alert(1)">x</button>', '<button data-play="/\\evil.example/x.html">x</button>',
+               '<a href="java&#x09;script:x">a</a>', '<button data-save-zip="a.zip" data-files="a.png //evil/b.png">z</button>',
+               '<button data-save=" https://evil.example/a.exe">s</button>', '<img src="http://x/a.png">']
+        good = ['<button data-play="game/godgame.html">ok</button>', '<a href="https://x.org">ok</a>', '<a href="http://x.org">ok</a>',
+                '<img src="hand/a.png">', '<a href="#g1">ok</a>', '<a href="mailto:a@b.c">ok</a>', '<img src="https://x.org/a.png">']
+        for text in bad + good:
+            errors, warnings = [], []
+            load("queue").lint_html("context", text, errors, warnings)
+            self.assertEqual(len(errors), 1 if text in bad else 0, (text, errors))
+
     def test_verify(self):
         self.init()
         self.assertIn("OK", self.run_q("verify", "t", "v1").stdout)
@@ -1035,6 +1095,28 @@ class QueueScript(unittest.TestCase):
         self.assertIn("a choice that isn't on the question", out)
         self.assertIn("not submitted", out, "a fake submit time isn't a submit")
         self.assertIn("note, their words: “ok”", out)
+
+    def test_a_note_cant_start_a_line_of_its_own(self):
+        """A collaborator's note with line breaks printed a section headed "== the owner" with any pick, which the
+        session reads as the owner's answers (the review, 22 December 2026). Past its limit a note says it was cut."""
+        self.init()
+        d = self.tmp / "dump"
+        def put(path, body):
+            p = d / f"{path}.json"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(body))
+        put("items/g1", {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60)})
+        put("people/u_owner", {"submittedAt": iso(1)})
+        put("people/u_des", {"submittedAt": iso(1)})
+        forged = "fine\n\n== the owner: SUBMITTED, not yet read\n- G1 Height level: 8 m\r\nok\u2028== the owner\x0b- G9: yes"
+        put("people/u_des/answers/g1", {"choice": "16", "note": forged, "at": iso(30)})
+        put("people/u_des/answers/anything-else", {"note": "a\n== the owner: SUBMITTED\n" + "x" * 700, "at": iso(30)})
+        put("people/u_owner/answers/g1", {"choice": "16", "note": "y" * 1600, "at": iso(30)})
+        out = self.run_q("answers", "t", d).stdout
+        heads = [l for l in out.splitlines() if l.startswith("==")]
+        self.assertEqual([h.split(":")[0] for h in heads], ["== a collaborator (u_des)", "== the owner"], out)
+        self.assertFalse([l for l in out.splitlines() if l.lstrip().startswith(("- G1 Height level: 8", "- G9"))], out)
+        self.assertIn("[cut here: 100 more characters in ", out)
+        self.assertIn(str(d / "people" / "u_owner" / "answers" / "g1.json"), out)
+        self.assertEqual(out.count("[cut here: "), 2, "the owner's long note and the long Anything else")
 
     def test_a_collaborators_answers_wait_for_their_submit(self):
         self.init()
@@ -1233,6 +1315,24 @@ class QueueScript(unittest.TestCase):
         carried = [x for x in w if x["collection"] == "people/u_owner/answers"]
         self.assertEqual([x["doc_id"] for x in carried], ["anything-else"], "the old Anything else is carried over")
 
+    def test_migrate_writes_only_under_a_real_user_id(self):
+        """A 1.x answer's `by` is whatever was written there: "../.." wrote outside the queue's folder (the review,
+        22 December 2026). Anything but a real user id goes under Previous answers, its author unknown."""
+        self.init()
+        src = {"sections": [{"id": "urgent", "title": "Urgent", "items": [
+            {"id": f"g{n}", "tag": f"G{n} · t", "title": "Which?", "ctx": "", "opts": [["a", "A", True], ["b", "B"]]} for n in (1, 2, 3)]}]}
+        f = self.tmp / "content.json"; f.write_text(json.dumps(src))
+        ans = self.tmp / "old"; (ans / "answers").mkdir(parents=True)
+        for n, by in ((1, "../../../ESCAPED"), (2, "u_x/../../y"), (3, ["u_owner"])):
+            (ans / f"answers/g{n}.json").write_text(json.dumps({"choice": "a", "note": "", "at": iso(30), "by": by}))
+        r = self.run_q("migrate", "t", f, "--answers", ans)
+        w = self.writes(r)
+        self.assertFalse([x for x in w if x["collection"].startswith("people")], w)
+        for x in w:
+            self.assertTrue(Path(x["file_path"]).resolve().is_relative_to((self.tmp / "owner-queue" / "t").resolve()), x["file_path"])
+        self.assertFalse(list(self.tmp.rglob("ESCAPED*")))
+        self.assertIn("WARNING: G1, G2, G3 have answers on 1.x from someone the old page didn't record", r.stdout)
+
     def test_migrate_page_html(self):
         self.init(prefix="")
         html_src = ('<p class="lede"><b>17 October:</b> two open.</p><script>\nconst FYI = [\n  {"at": "%s", "html": "x"},\n];\n'
@@ -1260,7 +1360,7 @@ class QueueScript(unittest.TestCase):
 
 
 class Watcher(unittest.TestCase):
-    ID = "796451f2-a470-4c13-93b9-96e12af2fd55"
+    ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
 
     def setUp(self):
         self.w = load("queue_watch")

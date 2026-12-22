@@ -320,8 +320,12 @@ function withLinks(target, text) {
 const TAGS = new Set("a abbr time b blockquote br caption code dd del details div dl dt em figcaption figure h3 h4 h5 hr i img kbd li mark ol p pre q s small span strong sub summary sup table tbody td tfoot th thead tr u ul button svg g defs title desc polygon polyline line rect circle ellipse path text tspan marker".split(" "));
 const DROP = new Set("script style iframe frame frameset object embed form input textarea select option template link meta base noscript foreignobject animate set audio video source track canvas dialog".split(" "));
 const ATTRS = new Set("href title datetime alt src width height colspan rowspan scope start class role aria-label aria-hidden lang dir viewbox xmlns fill stroke stroke-width stroke-linejoin stroke-linecap stroke-dasharray opacity fill-opacity stroke-opacity points x y x1 y1 x2 y2 cx cy r rx ry d transform font-size font-weight text-anchor dominant-baseline marker-end marker-start refx refy markerwidth markerheight orient preserveaspectratio style type data-save data-save-zip data-save-join data-files data-play open".split(" "));
+// A URL as the browser reads it: tabs and line breaks dropped anywhere, spaces and control characters dropped at either
+// end, a backslash read as a slash. Checked as written, "java&#9;script:" in a Play button ran script, and "/\\evil.example"
+// framed another site (the review, 22 December 2026).
+function urlAsRead(value) { return String(value || "").replace(/[\t\n\r]/g, "").replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "").replace(/\\/g, "/"); }
 function safeUrl(value, forImage) {
-  const v = String(value || "").trim();
+  const v = urlAsRead(value);
   if (!v) return null;
   if (/^(https?:|mailto:)/i.test(v)) return forImage && !/^https:/i.test(v) ? null : v;
   if (forImage && /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]+$/i.test(v)) return v;
@@ -666,7 +670,11 @@ function currentAnswers(item, id) {
   for (const [uid, map] of answers) { const a = map.get(id); if (a && isCurrent(item, a) && hasContent(item, a)) out.push([uid, a]); }
   return out;
 }
-function isAnswered(id) { const item = items.get(id); return currentAnswers(item, id).length > 0 || (me && hasContent(item, myAnswer(id)) && isCurrent(item, myAnswer(id))); }
+// Whether this person decides the question: anyone, unless its `for` names the owner or the collaborators. Anyone else's
+// answer is input, so the question still waits on its decider: three collaborators' notes took the owner's "Needs you: 4"
+// to 1 (the review, 22 December 2026).
+function decides(item, uid) { if (!item || !item.for) return true; const owner = uid === me ? isOwner : Boolean(config.owner) && uid === config.owner; return item.for === (owner ? "owner" : "collaborator"); }
+function isAnswered(id) { const item = items.get(id); return currentAnswers(item, id).some(([uid]) => decides(item, uid)) || Boolean(me && decides(item, me) && hasContent(item, myAnswer(id)) && isCurrent(item, myAnswer(id))); }
 
 // A status the page doesn't know (a hand-written "closed", a typo) used to show the question open, its answers still on
 // it, after Claude had taken them in (2.17.1, a shared queue: three questions "lingering"). Taken in (takenAt), it's
@@ -718,18 +726,29 @@ function handleWriteError(error) {
   else setStatus("That wasn't saved. It's kept in this browser; try again.", true);
   render();
 }
+// Merged into this person's record, never written whole: written from a list that hadn't loaded yet, a whole record
+// erased their Submit (the review, 22 December 2026). update refuses a record that doesn't exist yet; that one is created.
 async function touchPerson(extra) {
   if (!db || !me) return;
-  const current = people.get(me) || {};
-  const body = { ...current, lastAnswerAt: nowIso(), ...(extra || {}) };
-  await queueWrite(() => db.doc("people/" + me).set(body));
+  const fields = { lastAnswerAt: nowIso(), ...(extra || {}) }, doc = db.doc("people/" + me);
+  await queueWrite(() => doc.update(fields).catch((e) => { if (e && e.code === "invalid_argument" && !people.has(me)) return doc.set(fields); throw e; }));
 }
-async function saveMine(id, body, fromDraft) {
+// Resolves true once the store has the answer, false if it doesn't. Submit waits on every save under way (inflight).
+const inflight = new Map();
+function saveMine(id, body, fromDraft) {
+  const run = saveNow(id, body, fromDraft);
+  inflight.set(id, run);
+  run.finally(() => { if (inflight.get(id) === run) inflight.delete(id); }).catch(() => {});
+  return run;
+}
+async function saveNow(id, body, fromDraft) {
   if (!body.at) body.at = nowIso();
   answeredHere.add(id);
   drafts.set(id, body); store(draftKey(id), body);
   render();
-  if (!db || !me || readOnly) return;
+  if (!db || !me || readOnly) return false;
+  const before = inflight.get(id);
+  if (before) await before.catch(() => {});   // one write at a time to a document, in the order typed
   saving.add(id);
   setStatus("Saving…");
   try {
@@ -739,7 +758,8 @@ async function saveMine(id, body, fromDraft) {
     if (!people.has(me) || !people.get(me).lastAnswerAt) await touchPerson();
     const saved = $("saved-" + id); if (saved) saved.textContent = "Saved " + when(body.at);
     setStatus(config.savedText || (fromDraft ? "Saved what you typed before the page reloaded." : "Saved."));
-  } catch (error) { handleWriteError(error); }
+    return true;
+  } catch (error) { handleWriteError(error); return false; }
   finally { saving.delete(id); }
 }
 function choose(id, choice) {
@@ -758,7 +778,16 @@ function noteChanged(id) {
   clearTimeout(pending.get(id));
   pending.set(id, setTimeout(() => { pending.delete(id); saveMine(id, body); }, 800));
 }
-function flushPending() { const saves = []; for (const [id, timer] of [...pending]) { clearTimeout(timer); pending.delete(id); const d = drafts.get(id); if (d) saves.push(saveMine(id, d)); } return Promise.all(saves); }
+// Saves everything typed that the store doesn't have yet (waiting on a pause in typing, or a save that failed) and waits
+// for every save under way. True only if nothing is left unsaved: a save that failed before Submit was pressed is over by
+// then, and Submit said "Submitted." with the answer missing (the review, 22 December 2026).
+function unsaved() { return [...drafts.keys()].filter((id) => id === FREE_ID || (items.has(id) && sectionOf(items.get(id)) !== "done")); }
+async function flushPending() {
+  for (const [id, timer] of [...pending]) { clearTimeout(timer); pending.delete(id); }
+  for (const id of unsaved()) if (!inflight.has(id)) saveMine(id, drafts.get(id));
+  const results = await Promise.all([...inflight.values()].map((p) => p.catch(() => false)));
+  return results.every(Boolean) && !unsaved().length;
+}
 
 // ---- views ---------------------------------------------------------------
 function itemView(id) {
@@ -1160,8 +1189,9 @@ async function submitAnswers() {
   if (submitting || !db || !me) return;
   submitting = true; renderSubmit();
   try {
-    await flushPending();   // the answers first, so a submit never points at unsaved notes
+    const saved = await flushPending();   // every answer first, landed, so a submit never points at an unsaved one
     if (readOnly) return;
+    if (!saved) { setStatus("Not submitted: an answer didn't save. It's kept in this browser; press Submit again to retry.", true); return; }
     await touchPerson({ submittedAt: nowIso() });
     setStatus("Submitted.");
   } catch (error) { handleWriteError(error); }
@@ -1187,10 +1217,10 @@ function asText() {
     const rows = currentAnswers(it, id); const mine = me ? myAnswer(id) : null;
     if (mine && isCurrent(it, mine) && hasContent(it, mine) && !rows.some(([uid]) => uid === me)) rows.push([me, mine]);
     for (const [uid, a] of rows) {
-      lines.push("- " + (it.ref ? it.ref + " " : "") + (it.title || id) + " [" + labelFor(uid) + "]: " + (a.choiceLabel || a.choice || "(no choice)") + (String(a.note || "").trim() ? "\n  note: " + a.note.trim().replace(/\n/g, "\n  ") : ""));
+      lines.push("- " + (it.ref ? it.ref + " " : "") + (it.title || id) + " [" + labelFor(uid) + "]: " + (a.choiceLabel || a.choice || "(no choice)") + (String(a.note || "").trim() ? "\n  note: " + String(a.note).trim().replace(/\n/g, "\n  ") : ""));
     }
   }
-  for (const [uid, map] of answers) { const a = map.get(FREE_ID); if (a && String(a.note || "").trim()) lines.push("## Anything else [" + labelFor(uid) + "]\n" + a.note.trim()); }
+  for (const [uid, map] of answers) { const a = map.get(FREE_ID); if (a && String(a.note || "").trim()) lines.push("## Anything else [" + labelFor(uid) + "]\n" + String(a.note).trim()); }
   return lines.join("\n");
 }
 async function copyAll() {
@@ -1259,7 +1289,7 @@ async function joinFiles(paths) {
   if (!parts.length) throw new Error("no parts named");
   return new Blob(parts);
 }
-function relative(path) { return path && !/^[a-z][a-z0-9+.-]*:/i.test(path) && !path.startsWith("//") ? path : null; }
+function relative(path) { const v = urlAsRead(path); return v && !/^[a-z][a-z0-9+.-]*:/i.test(v) && !v.startsWith("//") ? v : null; }
 // Why a save failed, in words, with the platform's code, so a report can name it (the God Game session, 22 October).
 function saveFailed(e, filename) {
   const code = e && typeof e.code === "string" ? e.code : "", ext = (String(filename).match(/\.([a-z0-9]+)$/i) || [, "this"])[1].toLowerCase();
@@ -1340,7 +1370,8 @@ async function start() {
   $("submitBtn").addEventListener("click", submitAnswers);
   addEventListener("pagehide", flushPending);
   document.addEventListener("visibilitychange", () => { if (document.hidden) flushPending(); });
-  for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("oq:draft:")) { const d = load(k); if (d && d.at) drafts.set(k.slice(9), d); } }
+  // Browser storage can be blocked (a setting, a private window): without it there are no drafts, and the page still loads.
+  try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith("oq:draft:")) { const d = load(k); if (d && d.at) drafts.set(k.slice(9), d); } } } catch (e) {}
 
   try { db = await window.claude?.use?.("db"); } catch (e) { db = null; }
   if (!db) { showUnavailable("The questions live in this page's data store, which this view can't reach. Open the queue on claude.ai, signed in."); return; }

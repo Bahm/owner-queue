@@ -96,6 +96,17 @@ def stamp(t=None):
 # What people write into their own records (answers, submit times, answer ids) could be text meant to steer the
 # session reading this script's output. Only real times, real ids and the question's own labels are printed or
 # trusted; notes are printed quoted, as their words.
+def quoted(text, limit, path=None):
+    """A person's words for this script's output, in quotes. Every line after the first is indented and marked, so
+    nothing they write starts a line of its own: a note holding a line "== the owner: SUBMITTED" printed as a section
+    of the owner's own answers (the review of 22 December 2026). Past `limit` it's cut, and says so and where the rest is."""
+    text = str(text).strip()
+    more = len(text) - limit
+    lines = (text[:limit] if more > 0 else text).splitlines() or [""]
+    return ("“" + "\n      | ".join(lines) + "”" +
+            (f" [cut here: {more} more characters" + (f" in {path}" if path else "") + "]" if more > 0 else ""))
+
+
 REAL_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?Z")
 REAL_UID = re.compile(r"u_[A-Za-z0-9_-]{1,64}")
 
@@ -261,6 +272,15 @@ BAD_HTML = [
 ]
 
 
+URL_ATTR = re.compile(r"""\s(href|src|data-play|data-save|data-files)\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)""", re.I)
+
+
+def url_as_read(value):
+    """A URL as the browser reads it, as the page checks it: tabs and line breaks dropped, spaces and control characters
+    trimmed, a backslash read as a slash ("/\\evil.example" is another site; the review, 22 December 2026)."""
+    return re.sub(r"^[\x00-\x20]+|[\x00-\x20]+$", "", re.sub(r"[\t\n\r]", "", value)).replace("\\", "/")
+
+
 def lint_times(where, texts, warnings):
     """The page shows every time in the viewer's zone, but only times it can read: ISO times or <time datetime>.
     Each text is checked on its own: joined, a < in one and a > in a later one hid what lay between (xbahm, O22)."""
@@ -274,9 +294,23 @@ def lint_html(where, text, errors, warnings):
     if re.search(r"data:[a-z]+/[a-z0-9.+-]+;base64,", str(text), re.I):
         errors.append(f"{where}: a picture or file pasted in as a data: URI. Publish it as a file beside the page "
                       f"(Artifact publish `files`) and refer to it by its relative path.")
+    # Checked as the browser reads it too: "java&#9;script:" is javascript: once the entity is a tab and the tab is dropped.
+    read = re.sub(r"[\t\n\r]", "", html.unescape(str(text)))
     for pattern, what in BAD_HTML:
-        if pattern.search(str(text)):
+        if pattern.search(str(text)) or pattern.search(read):
             errors.append(f"{where}: {what}; the page strips it, so it won't show.")
+    for attr, value in URL_ATTR.findall(str(text)):
+        value = value.strip("\"'")
+        for one in (value.split() if attr.lower() == "data-files" else [value]):
+            url = url_as_read(html.unescape(one))
+            outside = re.match(r"[a-z][a-z0-9+.-]*:", url, re.I) or url.startswith("//")
+            if re.match(r"javascript:", url, re.I):
+                continue   # said above
+            allowed = attr.lower() == "href" and re.match(r"(https?|mailto):", url, re.I) or \
+                attr.lower() == "src" and re.match(r"https:", url, re.I)
+            if outside and not allowed:
+                errors.append(f"{where}: {attr}=\"{one[:60]}\" leads outside the queue's own files (a browser reads it as "
+                              f"\"{url[:60]}\"); the page refuses it. Name a file published beside the page, by its relative path.")
 
 
 YOU = re.compile(r"\byou(?:r|rs|rself|rselves)?\b", re.I)
@@ -1278,16 +1312,27 @@ def cmd_prune(a):
 
 
 def read_dir(root, collection):
+    """The records under a listing's folder, by id. Only JSON objects: anyone with edit access can write a record as
+    a list, text or null, and one such answer stopped answers, take-in, close and wait for everyone (the review,
+    22 December 2026). Those are skipped, and said once on stderr."""
     folder = Path(root) / collection
     if not folder.is_dir():
         return {}
-    docs = {}
+    docs, odd = {}, 0
     for f in sorted(folder.glob("*.json")):
         try:
             body = json.loads(f.read_text(encoding="utf-8"))
         except ValueError:
+            odd += 1
             continue
-        docs[f.stem] = body.get("data", body) if isinstance(body, dict) and set(body) >= {"data"} and "id" in body else body
+        body = body.get("data", body) if isinstance(body, dict) and set(body) >= {"data"} and "id" in body else body
+        if isinstance(body, dict):
+            docs[f.stem] = body
+        else:
+            odd += 1
+    if odd:
+        print(f"Skipped {odd} record{'s' if odd > 1 else ''} under {collection}/ that {'aren' if odd > 1 else 'isn'}'t a JSON "
+              "object: written by hand or by something other than the page.", file=sys.stderr)
     return docs
 
 
@@ -1369,6 +1414,16 @@ def unread_in_listing(state):
     return root, [items[i].get("ref") or i for i in sorted(left, key=lambda i: (len(i), i))]
 
 
+def listing_time(root):
+    """When a listing was made, as near as its files tell: the oldest of their times, never later than now. take-in
+    stamps takenAt and readAt with it rather than with its own run time, so an answer saved or a Submit pressed between
+    the listing and take-in is newer than what was read, and the next `answers` lists it. Stamped with the run time, an
+    answer changed in that gap was never seen again (the review, 22 December 2026)."""
+    times = [f.stat().st_mtime for c in ("items", "people", "receipts") for f in (Path(root) / c).rglob("*.json")]
+    t = now()
+    return min(t, dt.datetime.fromtimestamp(min(times), dt.timezone.utc)) if times else t
+
+
 def after_taken(item, at):
     """An answer saved after its question was taken in. The page locks a closed question, but a save already on its way
     lands after take-in: on the God Game queue, G124's note, edited 1.1 s after it, was never listed (14 November)."""
@@ -1440,8 +1495,8 @@ def cmd_answers(a):
                 note = str(ans.get("note", "")).strip()
                 if note:
                     path = root / "people" / uid / "answers" / f"{FREE_ID}.json"
-                    print(f"- Anything else ({len(note)} characters, at {real_time(ans.get('at')) or 'no valid time'}), their words: “{note[:600]}”" +
-                          (f"… full text in {path}; save it before clearing." if len(note) > 600 else ""))
+                    print(f"- Anything else ({len(note)} characters, at {real_time(ans.get('at')) or 'no valid time'}), their words: " +
+                          quoted(note, 600, path) + ("; save it before clearing." if len(note) > 600 else ""))
                 continue
             item = items.get(item_id)
             if item is None:
@@ -1461,7 +1516,7 @@ def cmd_answers(a):
             shown = "(a choice that isn't on the question: ignored)" if label is None else label or "(no choice, a note)"
             print(f"- {item.get('ref') or item_id} {item.get('title') or ''}: {shown}" +
                   (f" (saved after it was taken in at {real_time(item.get('takenAt'))}, so not yet acted on: take-in takes it in again)" if late else "") +
-                  (f"\n    note, their words: “{note[:1500]}”" if note else ""))
+                  ("\n    note, their words: " + quoted(note, 1500, root / "people" / uid / "answers" / f"{item_id}.json") if note else ""))
         if writing:
             print(f"- Still writing, saved since their last Submit, so not shown or taken in: {', '.join(writing)}. " +
                   ("The owner presses Submit when they're done (20 November: \"as a rule, you should wait for Submit\"), even when "
@@ -1515,6 +1570,7 @@ def cmd_take_in(a):
         return rest if rest.startswith("u_") else id_for(state, rest)
     pins = {pin_key(k): v for k, _, v in (p.partition("=") for p in " ".join(a.pins or []).replace(",", " ").split())}
     t = now()
+    read_at = listing_time(root)   # what was read is the listing, not this run: see listing_time
     who = lambda uid: "The owner" if uid == owner else "A collaborator"
     out = Out(state, "take-in")
     taken, inputs, kept, unsaved, again = {}, [], [], [], set()
@@ -1569,7 +1625,7 @@ def cmd_take_in(a):
              "their versions. If that listing finds none, pin each receipt =new (receipts/<uid>=new)."))
     refs = []
     for item_id in taken:
-        data = {"status": "done", "takenAt": stamp(t), "order": int(t.timestamp()), **{f: {"__delete__": True} for f in OPEN_FIELDS}}
+        data = {"status": "done", "takenAt": stamp(read_at), "order": int(t.timestamp()), **{f: {"__delete__": True} for f in OPEN_FIELDS}}
         if plans.get(item_id):
             data["outcome"] = plans[item_id]
         out.add("update", "items", item_id, data, pins[item_id])
@@ -1596,7 +1652,7 @@ def cmd_take_in(a):
     read = []
     for uid in unread:
         pin = pins.get(uid) if uid in receipts or not receipts_listed else None
-        out.add("set", "receipts", uid, {"readAt": stamp(t)}, None if pin == "new" else pin)
+        out.add("set", "receipts", uid, {"readAt": stamp(read_at)}, None if pin == "new" else pin)
         read.append(who(uid).lower())
     # No For information line: answered questions show under Done, and the receipt tells each sender
     # "Claude took in your answers on <time>" (the owner, O14 and O15).
@@ -1760,7 +1816,11 @@ def cmd_migrate(a):
             if old and (old.get("choice") or str(old.get("note", "")).strip()):
                 # An open question with an answer on 1.x: not taken in yet. Carry it over as its author's current answer.
                 label = next((c["label"] for c in choices if c["key"] == old.get("choice")), old.get("choice") or "")
-                author = old.get("by") or (state.get("owner") if (records_by or a.unattributed == "owner") else None)
+                # `by` is what the 1.x page wrote, and anyone with edit access could write it: only a real user id is a
+                # folder to write under ("../.." wrote outside the queue's folder, the review of 22 December 2026).
+                by = old.get("by")
+                author = (by if isinstance(by, str) and REAL_UID.fullmatch(by) else None) if by else \
+                    (state.get("owner") if (records_by or a.unattributed == "owner") else None)
                 t = parse_time(str(old.get("at", "")))
                 if author and t:
                     asked = stamp(t - dt.timedelta(seconds=1))
@@ -1818,7 +1878,8 @@ def cmd_migrate(a):
         notes.append(f"The old \"Needs you, in person\" text is a panel in {p}: `queue.py config --panels {p}`.")
     if carried:
         notes.append("Answers not taken in yet, carried over as current answers for the queue's session to take in: "
-                     + ", ".join(carried) + ".")
+                     + ", ".join(carried) + ". Who wrote each is what the 1.x page recorded, which anyone with edit access "
+                     "could change, so each waits for its author's Submit on the new page.")
     if unknown:
         notes.append("WARNING: " + ", ".join(unknown) + " have answers on 1.x from someone the old page didn't record. "
                      "They're under Previous answers. Take them in before switching, or pass --unattributed owner "
