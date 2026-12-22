@@ -64,6 +64,18 @@ The waking is done by `queue_watch.py`, which reads the copy of the queue open i
 - `skills/owner-queue/reference.md` documents every field, the store's access rules and the security model.
 - `tests/` has the page tests (Playwright with Chromium, against a stand-in store) and the script tests: `python3 -m unittest discover -s tests`. GitHub runs them on every push and pull request, with a check that a change to what ships comes with a new version. The page tests need `pip install playwright` and `playwright install chromium`; without them, the page tests fail to import and the script tests still run.
 
+## Changing it
+
+Each pull request shows a checklist (`.github/pull_request_template.md`). A release:
+
+1. Make the change, with a test for each fix that fails on the version before.
+2. Run `python3 -m unittest discover -s tests`.
+3. Raise the version in `.claude-plugin/plugin.json`: the last number for a fix, the middle one for anything new.
+4. Commit. The message is the changelog: what changed, for whom, and why.
+5. Run `python3 tests/version_bump.py HEAD~1 HEAD`, then push. GitHub runs the same checks.
+6. Install it: `claude plugin marketplace update owner-queue`, then `claude plugin update owner-queue@owner-queue`.
+7. A page change reaches a queue only when that queue's own session republishes it (`queue.py render`, publish, `queue.py published`).
+
 ## License
 
 MIT

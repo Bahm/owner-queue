@@ -35,14 +35,21 @@
     const owner = cfg.isOwner === undefined ? true : cfg.isOwner;
     if (!owner && !(path === "people/" + me || path.startsWith("people/" + me + "/"))) throw { code: "invalid_argument", message: "refused by the access rules" };
   }
+  // Writes under way, so a test can wait for the store to settle instead of for a fixed time (a fixed wait fails on a
+  // slow machine and wastes time on a fast one).
+  window.__mockBusy = 0; window.__mockIdleSince = 0;
+  async function busy(fn) {
+    window.__mockBusy++;
+    try { return await fn(); } finally { if (--window.__mockBusy === 0) window.__mockIdleSince = performance.now(); }
+  }
   function docRef(path) {
     return {
       id: path.split("/").pop(), path,
       get: async () => snap(path),
-      set: async (d) => { await guard(path); data[path] = clone(d); save(); log({ op: "set", path, d: clone(d) }); notify(path); },
+      set: (d) => busy(async () => { await guard(path); data[path] = clone(d); save(); log({ op: "set", path, d: clone(d) }); notify(path); }),
       // As the real store: update merges, and refuses a record that doesn't exist.
-      update: async (d) => { await guard(path); if (data[path] === undefined) throw { code: "invalid_argument", message: "no such document" }; data[path] = { ...data[path], ...clone(d) }; save(); log({ op: "update", path, d: clone(d) }); notify(path); },
-      delete: async () => { await guard(path); delete data[path]; save(); log({ op: "delete", path }); notify(path); },
+      update: (d) => busy(async () => { await guard(path); if (data[path] === undefined) throw { code: "invalid_argument", message: "no such document" }; data[path] = { ...data[path], ...clone(d) }; save(); log({ op: "update", path, d: clone(d) }); notify(path); }),
+      delete: () => busy(async () => { await guard(path); delete data[path]; save(); log({ op: "delete", path }); notify(path); }),
       onSnapshot: (fn) => { const l = { kind: "doc", path, fn }; listeners.push(l); deliver(l); return () => listeners.splice(listeners.indexOf(l), 1); },
       collection: (sub) => colRef(path + "/" + sub),
     };

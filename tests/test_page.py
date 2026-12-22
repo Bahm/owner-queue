@@ -76,11 +76,13 @@ class PageTest(unittest.TestCase):
         (folder / "index.html").write_text("<!doctype html><html><head><meta charset=utf8>"
                                            "<meta name=viewport content='width=device-width,initial-scale=1'></head><body>"
                                            + html + "</body></html>")
-        cls.url = (folder / "index.html").as_uri()
         cls.folder = folder
         (folder / "host.html").write_text(HOST)
         cls.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=str(folder)))
         threading.Thread(target=cls.server.serve_forever, daemon=True).start()
+        # Served, not opened as a file: at a reload the browser lost a file: page's last storage writes, one run in three
+        # on a busy machine, and both reload tests failed (2.33.0 as well).
+        cls.url = f"http://127.0.0.1:{cls.server.server_port}/index.html"
         cls.host_url = f"http://127.0.0.1:{cls.server.server_port}/host.html"
 
     @classmethod
@@ -106,13 +108,28 @@ class PageTest(unittest.TestCase):
         self.page.goto(url or self.url)
         self.view = self.page.frame(name="queue") or self.page.main_frame
         self.view.wait_for_selector("#section-open", state="attached")
-        self.page.wait_for_timeout(150)
+        self.settle()
         return self.page
 
     def tearDown(self):
         if getattr(self, "ctx", None):
             self.assertEqual(self.errors, [], "page errors")
             self.ctx.close()
+
+    def settle(self):
+        """Until the page has its questions and this viewer's answers (a draft kept from before is saved then), the
+        stand-in store has had no write under way for a moment, and the page has drawn a frame since. A save waiting
+        out its 800 ms after typing isn't waited for: a test that wants it waits for it."""
+        self.view.wait_for_function("""() => (typeof db === 'undefined' || !db || loaded.items && (!me || typeof answersIn === 'undefined' || answersIn.has(me)))
+          && !window.__mockBusy && performance.now() - (window.__mockIdleSince || 0) > 40""", timeout=10000)
+        self.view.evaluate("() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))")
+
+    def still(self):
+        """Until scrolling, animated as it is, has stopped: the same position for ten frames in a row."""
+        self.view.evaluate("""() => new Promise((done) => { let last = -1, same = 0;
+          const tick = () => { if (scrollY === last) { if (++same >= 10) return done(); } else { last = scrollY; same = 0; } requestAnimationFrame(tick); };
+          requestAnimationFrame(tick); })""")
+        self.settle()
 
     def text(self, selector):
         return self.page.locator(selector).inner_text()
@@ -263,13 +280,13 @@ class PageTest(unittest.TestCase):
     def test_choose_and_take_back(self):
         p = self.open()
         p.click("#item-g2 .opt[data-key='b']")
-        p.wait_for_timeout(100)
+        self.settle()
         saved = self.store("people/u_owner/answers/g2")
         self.assertEqual((saved["choice"], saved["choiceLabel"]), ("b", "G2 option B"))
         self.assertEqual(p.get_attribute("#item-g2 .opt[data-key='b']", "aria-checked"), "true")
         self.assertIsNotNone(self.store("people/u_owner"), "the person's record exists, so others find their answers")
         p.click("#item-g2 .opt[data-key='b']")
-        p.wait_for_timeout(100)
+        self.settle()
         self.assertIsNone(self.store("people/u_owner/answers/g2"), "a second click takes the answer back")
         before = p.evaluate("window.__writes.length")
         p.wait_for_timeout(1500)
@@ -282,10 +299,11 @@ class PageTest(unittest.TestCase):
 
     def test_note_draft_survives_reload(self):
         p = self.open()
+        p.evaluate("window.__mockDelay = {'people/u_owner/answers': 60000}")   # the save can't land before the reload
         p.fill("#note-g1", "Line one\nline two")
-        p.reload()          # before the 800 ms save
+        p.reload()
         p.wait_for_selector("#section-open", state="attached")
-        p.wait_for_timeout(300)
+        self.settle()
         self.assertEqual(self.store("people/u_owner/answers/g1")["note"], "Line one\nline two")
         self.assertEqual(p.input_value("#note-g1"), "Line one\nline two")
 
@@ -306,7 +324,7 @@ class PageTest(unittest.TestCase):
         data["items/g1"]["askedAt"] = iso(-360)
         p = self.open(data)
         p.click("#item-g1 .opt[data-key='b']")
-        p.wait_for_timeout(300)
+        self.settle()
         self.assertEqual(p.get_attribute("#item-g1 .opt[data-key='b']", "aria-checked"), "true")
         self.assertIn("a time in the future", self.text("#unsafe"))
         self.assertNotIn("a time in the future", self.text("#status"), "the status line stays free for save errors")
@@ -467,7 +485,7 @@ class PageTest(unittest.TestCase):
                                    " return Boolean(l) && l.nextElementSibling.matches('.read-line') && l.nextElementSibling.textContent.includes('Closed since.'); })()"),
                         "there, the reply sits under their note in Previous answers")
         p.evaluate("window.__mock.set('people/u_owner/answers/g1', {choice: 'a', choiceLabel: 'G1 option A', note: 'From my phone.', at: new Date().toISOString()})")
-        p.wait_for_timeout(150)
+        self.settle()
         self.assertTrue(box.is_hidden(), "a newer note hides the old reply")
         p.locator("#item-g1 button.fold").click()
         self.assertNotIn("Asked again", p.locator("#item-g1 .folded").inner_text())
@@ -506,7 +524,7 @@ class PageTest(unittest.TestCase):
         top = b.bounding_box()["y"]
         p.evaluate("render()")
         self.assertEqual(b.bounding_box()["y"], top)
-        p.reload(); p.wait_for_selector("#section-open", state="attached"); p.wait_for_timeout(300)
+        p.reload(); p.wait_for_selector("#section-open", state="attached"); self.settle()
         self.assertTrue(box.is_hidden(), "and goes at the next load: the note it answered is gone")
         self.assertEqual(self.errors, [])
 
@@ -556,7 +574,7 @@ class PageTest(unittest.TestCase):
         p.fill("#note-anything-else", "Typed while stuck.")
         p.wait_for_timeout(1000)
         self.assertEqual(self.store("people/u_owner/answers/anything-else")["note"], "Typed while stuck.")
-        p.evaluate("window.scrollTo(0, document.scrollingElement.scrollHeight)"); p.wait_for_timeout(150)
+        p.evaluate("window.scrollTo(0, document.scrollingElement.scrollHeight)"); self.settle()
         self.assertNotIn("is-stuck", p.locator("#free-section").get_attribute("class") or "")
         self.assertTrue(p.locator("#free-section .blurb").is_visible(), "at its own place, all of it")
         full = p.evaluate("document.getElementById('free-section').offsetHeight")
@@ -574,7 +592,7 @@ class PageTest(unittest.TestCase):
         p = self.open()
         p.fill("#note-g1", "typed just before submitting")
         p.click("#submitBtn")
-        p.wait_for_timeout(200)
+        self.settle()
         writes = p.evaluate("window.__writes.map(w => w.path)")
         self.assertLess(writes.index("people/u_owner/answers/g1"), max(i for i, w in enumerate(writes) if w == "people/u_owner"))
         self.assertTrue(self.store("people/u_owner")["submittedAt"])
@@ -589,7 +607,7 @@ class PageTest(unittest.TestCase):
         p.evaluate("window.__mockFailPath = 'people/u_owner/answers/g1'")
         p.fill("#note-g1", "typed just before submitting")
         p.click("#submitBtn")
-        p.wait_for_timeout(300)
+        self.settle()
         self.assertIn("Not submitted", self.text("#status"))
         self.assertIsNone(self.store("people/u_owner/answers/g1"))
         self.assertFalse((self.store("people/u_owner") or {}).get("submittedAt"))
@@ -632,7 +650,7 @@ class PageTest(unittest.TestCase):
         self.assertFalse(mark["ready"], "the collaborator's submit doesn't wake without the collaborator flag")
         self.assertIn("A collaborator submitted", self.text("#submitLine"))
         p.click("#submitBtn")
-        p.wait_for_timeout(200)
+        self.settle()
         mark = json.loads(p.evaluate("localStorage.getItem('owner-queue:test-1234:submitted')"))
         self.assertTrue(mark["ready"])
         self.assertEqual(mark["by"], "u_owner")
@@ -667,7 +685,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("For you", self.text("#item-g4 .chips"))
         p.click("#item-g4 .opt[data-key='a']")
         p.click("#submitBtn")
-        p.wait_for_timeout(200)
+        self.settle()
         self.assertTrue(self.store("people/u_des")["submittedAt"])
         self.assertIn("The owner sees this and passes it on", self.text("#submitLine"))
         self.assertIsNone(p.evaluate("localStorage.getItem('owner-queue:test-1234:submitted')"), "only the owner's copy mirrors")
@@ -679,7 +697,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("Standing permission from the owner: collaborators may decide how their own questions are worded.", self.text("#delegated"))
         data["config/page"]["delegated"] = "<img src=x onerror=\"window.__pwned=1\">"
         p.evaluate("(d) => window.__mock.set('config/page', d)", data["config/page"])
-        p.wait_for_timeout(150)
+        self.settle()
         self.assertIsNone(p.evaluate("window.__pwned || null"))
         self.assertIn("<img", self.text("#delegated"), "shown as text")
 
@@ -687,7 +705,7 @@ class PageTest(unittest.TestCase):
         p = self.open()
         p.evaluate("window.__mockFail = {code: 'invalid_argument'}")
         p.click("#item-g1 .opt[data-key='a']")
-        p.wait_for_timeout(150)
+        self.settle()
         self.assertIn("can't save answers", self.text("#status"))
         self.assertTrue(p.locator("#submitBtn").is_disabled())
         self.assertEqual(p.get_attribute("#item-g2 .opts", "aria-readonly"), "true")
@@ -702,7 +720,7 @@ class PageTest(unittest.TestCase):
         before = p.evaluate("window.__pings || 0")
         self.assertEqual(before, 1, "turning it on plays one ping, so you know the sound")
         p.evaluate("window.__mock.set('items/g9', {ref: 'G9', title: 'New one', ask: 'New?', status: 'open', priority: 9, priorityReason: 'x', askedAt: new Date().toISOString(), choices: []})")
-        p.wait_for_timeout(150)
+        self.settle()
         self.assertEqual(p.evaluate("window.__pings"), before + 1)
         self.assertIn("G9", self.text("#section-open"))
         self.assertIn("Updated at", self.text("#status"))
@@ -747,7 +765,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("Your answer: G2 option A", p.locator("#item-g2 .folded").inner_text())
         p.locator("#done-summary").click()
         self.assertIn("Shipped in v0.1.", p.locator("#item-g7 .folded").inner_text(), "done questions start folded, showing the outcome")
-        p.reload(); p.wait_for_selector("#section-open", state="attached"); p.wait_for_timeout(200)
+        p.reload(); p.wait_for_selector("#section-open", state="attached"); self.settle()
         self.assertTrue(p.locator("#item-g1 .opts").is_hidden(), "a fold is remembered in this browser")
         p.locator("#item-g1 h3").click()
         self.assertTrue(p.locator("#item-g1 .opts").is_visible())
@@ -810,8 +828,8 @@ class PageTest(unittest.TestCase):
         top = p.evaluate("document.getElementById('frame').getBoundingClientRect().top") + \
             self.view.evaluate("document.getElementById('item-g8').getBoundingClientRect().top")
         self.assertTrue(0 <= top < 700 / 2, f"G8 ends {round(top)} px from the top of a 700 px screen")
-        link.scroll_into_view_if_needed(); link.click(); p.wait_for_timeout(300)
-        p.mouse.move(500, 400); p.mouse.wheel(0, 900); p.wait_for_timeout(300)
+        link.scroll_into_view_if_needed(); link.click(); self.still()
+        p.mouse.move(500, 400); p.mouse.wheel(0, 900); self.still()
         scrolled = p.evaluate("scrollY")
         p.evaluate("document.getElementById('frame').style.height = (parseFloat(document.getElementById('frame').style.height) + 300) + 'px'")
         p.wait_for_timeout(500)
@@ -887,7 +905,7 @@ class PageTest(unittest.TestCase):
         data["people/u_des"] = {"lastAnswerAt": iso(1)}
         data["people/u_des/answers/g1"] = {"choice": "a", "note": "<img src=x onerror=\"window.__pwned=4\">", "at": iso(1)}
         p = self.open(data)
-        p.wait_for_timeout(200)
+        self.settle()
         self.assertIsNone(p.evaluate("window.__pwned || null"))
         ctx = p.locator("#item-g1 .context")
         self.assertEqual(ctx.locator("script, iframe, [onerror]").count(), 0)
@@ -917,7 +935,7 @@ class PageTest(unittest.TestCase):
         p = self.open(data)
         for name in ("Tab", "Slash", "Newline"):
             p.click(f"button:has-text('{name}')")
-        p.wait_for_timeout(200)
+        self.settle()
         self.assertEqual(p.locator(".play-frame iframe").count(), 0)
         self.assertIsNone(p.evaluate("window.__pwned || null"))
         self.assertIsNone(p.locator(".panel a", has_text="Link").get_attribute("href"))
@@ -934,7 +952,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("Needs you: 4", self.text("#tally"))
         self.assertFalse(p.evaluate("document.querySelector('#item-g1').classList.contains('is-answered')"))
         p.click("#item-g1 .opt[data-key='a']")
-        p.wait_for_timeout(200)
+        self.settle()
         self.assertIn("Needs you: 3", self.text("#tally"))
         self.assertIn("1 answered", self.text("#tally"))
 
@@ -965,7 +983,7 @@ class PageTest(unittest.TestCase):
         p = self.open(data)
         self.assertNotIn("Agreed.", self.text("#item-g4"))
         p.evaluate("(a) => window.__mock.set('people/u_des/answers/g4', a)", old)
-        p.wait_for_timeout(200)
+        self.settle()
         self.assertIn("Agreed.", self.text("#item-g4"))
 
     def test_a_pick_shows_the_questions_own_label(self):
@@ -995,11 +1013,11 @@ class PageTest(unittest.TestCase):
         data["items/g1"]["askedAt"] = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
         p = self.open(data)
         p.click("#item-g1 .opt[data-key=a]")
-        p.wait_for_timeout(300)
+        self.settle()
         self.assertEqual(p.get_attribute("#item-g1 .opt[data-key=a]", "aria-checked"), "true")
         saved = self.store("people/u_owner/answers/g1")
         self.assertGreater(saved["at"], data["items/g1"]["askedAt"])
-        p.click("#submitBtn"); p.wait_for_timeout(300)
+        p.click("#submitBtn"); self.settle()
         self.assertGreaterEqual(self.store("people/u_owner")["submittedAt"], saved["at"], "the Submit covers it")
 
     def test_a_failed_save_says_so_under_the_box_and_tries_again(self):
@@ -1007,7 +1025,7 @@ class PageTest(unittest.TestCase):
         p = self.open()
         p.evaluate("window.__mockFailPath = 'people/u_owner/answers/g2'")
         p.click("#item-g2 .opt[data-key=b]")
-        p.wait_for_timeout(300)
+        self.settle()
         self.assertIn("Not saved yet", self.text("#saved-g2"))
         p.evaluate("window.__mockFailPath = null")
         p.wait_for_timeout(2600)
@@ -1019,7 +1037,7 @@ class PageTest(unittest.TestCase):
         p = self.open()
         p.click("#note-g3"); p.keyboard.type("half a thought")
         p.evaluate("() => window.__mock.set('items/g0', {ref: 'G0', title: 'Urgent', status: 'open', priority: 0, askedAt: new Date().toISOString(), choices: [{key: 'a', label: 'A', primary: true}, {key: 'b', label: 'B'}]})")
-        p.wait_for_timeout(150)
+        self.settle()
         p.keyboard.type(", finished")
         self.assertEqual(p.evaluate("document.activeElement.id"), "note-g3")
         self.assertEqual(p.input_value("#note-g3"), "half a thought, finished")
@@ -1031,17 +1049,17 @@ class PageTest(unittest.TestCase):
         p = self.open(data)
         p.click("#note-g3")
         p.evaluate("(at) => window.__mock.set('people/u_owner/answers/g3', {choice: '', choiceLabel: '', note: 'from the phone', at})", iso(0))
-        p.wait_for_timeout(200)
+        self.settle()
         self.assertEqual(p.input_value("#note-g3"), "from the phone")
 
     def test_waiting_for_claude_only_once_submitted(self):
         # The page counted every answer as waiting for Claude, which takes in only what was submitted.
         p = self.open()
-        p.click("#item-g1 .opt[data-key=a]"); p.wait_for_timeout(300)
+        p.click("#item-g1 .opt[data-key=a]"); self.settle()
         tally = self.text("#tally")
         self.assertIn("1 answered, not yet submitted", tally)
         self.assertNotIn("waiting for Claude", tally)
-        p.click("#submitBtn"); p.wait_for_timeout(300)
+        p.click("#submitBtn"); self.settle()
         self.assertIn("1 answered, waiting for Claude", self.text("#tally"))
 
     def test_a_short_phone_screen_keeps_room_for_the_questions(self):
@@ -1054,7 +1072,7 @@ class PageTest(unittest.TestCase):
     def test_answered_text_meets_contrast(self):
         # Answered and closed questions' text was 2.9 to 4.2:1, under the 4.5:1 minimum.
         p = self.open()
-        p.click("#item-g1 .opt[data-key=a]"); p.wait_for_timeout(300)
+        p.click("#item-g1 .opt[data-key=a]"); self.settle()
         ratio = p.evaluate("""() => {
           const rgb = (s) => s.match(/\\d+(\\.\\d+)?/g).slice(0, 3).map(Number);
           const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
@@ -1068,7 +1086,7 @@ class PageTest(unittest.TestCase):
         # A draft left from before was saved into a question that had closed since, reading as an answer after take-in.
         draft = json.dumps({"choice": "a", "choiceLabel": "x", "note": "late", "at": iso(1)})
         self.open(init=f"try {{ localStorage.setItem('oq:draft:g7', {json.dumps(draft)}); }} catch (e) {{}}")
-        self.page.wait_for_timeout(300)
+        self.settle()
         self.assertIsNone(self.store("people/u_owner/answers/g7"))
 
     def test_a_tap_redraws_only_its_card(self):
@@ -1088,7 +1106,7 @@ class PageTest(unittest.TestCase):
         # A view-only person's refused pick showed as their answer, the refusal only at the top of the page.
         p = self.open()
         p.evaluate("window.__mockFail = {code: 'not_granted', message: 'view only'}")
-        p.click("#item-g2 .opt[data-key=b]"); p.wait_for_timeout(300)
+        p.click("#item-g2 .opt[data-key=b]"); self.settle()
         self.assertIn("this view can't save answers", self.text("#saved-g2"))
 
     def test_blocked_browser_storage_still_loads(self):
@@ -1120,17 +1138,17 @@ class PageTest(unittest.TestCase):
         data["config/page"]["panels"] = [{"id": "dl", "title": "Files", "html": '<p><button data-save-zip="refs.zip" data-files="">Download refs</button> '
                                           '<button data-save="game/godgame.html">Download it (godgame.html)</button></p>'}]
         p = self.open(data, cfg={"downloads": True})
-        p.click("text=Download refs"); p.wait_for_timeout(200)
+        p.click("text=Download refs"); self.settle()
         self.assertEqual(p.evaluate("window.__saved"), "refs.zip")
         self.assertIn("Saved.", self.text(".panel .save-note"))
         p.evaluate("window.__saveFail = {code: 'extension_not_enabled', message: 'off'}")
-        p.click("text=Download refs"); p.wait_for_timeout(200)
+        p.click("text=Download refs"); self.settle()
         self.assertIn(".zip files can't be downloaded in this view. (extension_not_enabled)", self.text(".panel .save-note"))
         p.evaluate("window.__saveFail = {code: 'capability_removed', message: 'gone'}")
-        p.click("text=Download refs"); p.wait_for_timeout(200)
+        p.click("text=Download refs"); self.settle()
         self.assertIn("Downloading isn't available in this view. (capability_removed)", self.text(".panel .save-note"))
         p.evaluate("window.__saveFail = null")
-        p.click("text=Download it (godgame.html)"); p.wait_for_timeout(300)
+        p.click("text=Download it (godgame.html)"); self.settle()
         note = p.locator(".panel .save-note").nth(1).inner_text()
         self.assertIn("Couldn't download it:", note, "a file that doesn't load says so, not 'unavailable'")
         self.assertNotIn("Saved", note)
@@ -1146,13 +1164,13 @@ class PageTest(unittest.TestCase):
             '<button data-save-join="h.html" data-files="game/g-part1.txt game/g-part9.txt">Download broken</button></p>'}]
         served = f"http://127.0.0.1:{self.server.server_port}/index.html"
         p = self.open(data, cfg={"downloads": True}, url=served)
-        p.click("text=Download joined"); p.wait_for_timeout(300)
+        p.click("text=Download joined"); p.wait_for_function("window.__saved")
         self.assertEqual(p.evaluate("window.__saved"), "g.html")
         self.assertIn("Saved.", self.text(".panel .save-note"))
         got = p.evaluate("window.__savedData.arrayBuffer().then((b) => Array.from(new Uint8Array(b)))")
         self.assertEqual(bytes(got), "".join(parts).encode(), "the parts joined in order, byte for byte")
         p.evaluate("window.__saved = null")
-        p.click("text=Download broken"); p.wait_for_timeout(300)
+        p.click("text=Download broken"); p.wait_for_function("document.querySelectorAll('.panel .save-note')[1]?.textContent.includes('didn')")
         note = p.locator(".panel .save-note").nth(1).inner_text()
         self.assertIn("g-part9.txt didn't load (HTTP 404)", note, "a missing part is named")
         self.assertIsNone(p.evaluate("window.__saved"), "nothing saved when a part is missing")
