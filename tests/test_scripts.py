@@ -1157,6 +1157,64 @@ class QueueScript(unittest.TestCase):
         self.assertIn("G8", r.stdout)
         self.assertNotEqual(run("adopt", "t", d, "--url", "u", "--artifact-id", "a", "--version", "v").returncode, 0, "only once")
 
+    def test_an_adopted_queue_says_to_republish_once(self):
+        # After adopt the refusal said the page was old; one session inlined a question's details into its context to
+        # get past it (blind test, 22 December 2026). The session that adopted the queue owns it: republish once.
+        self.init()
+        state = json.loads((self.tmp / "owner-queue/t/state.json").read_text(encoding="utf-8"))
+        d = self.tmp / "read"
+        self.run_q("listed", d, "config", self.jsonl("config", [("page", state["config"], 2)]))
+        self.run_q("listed", d, "items", self.jsonl("items", [("g1", {**GOOD, "ref": "G1"}, 1)]))
+        other = {**self.env, "XDG_CACHE_HOME": str(self.tmp / "laptop")}
+        run = lambda *args: subprocess.run([sys.executable, str(QUEUE), *map(str, args)], env=other, capture_output=True,
+                                           text=True, encoding="utf-8")
+        run("adopt", "t", d, "--url", "https://claude.ai/artifact/X", "--artifact-id", "11111111-2222-3333-4444-555555555555", "--version", "v9")
+        f = self.tmp / "detailed.json"; f.write_text(json.dumps({**GOOD, "details": "<p>How it was measured.</p>"}))
+        r = run("ask", "t", f, "--lede-holds")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("This session owns the queue now: republish the page once", r.stdout + r.stderr)
+        self.assertEqual(run("render", "t").returncode, 0)
+        self.assertEqual(run("published", "t", "v10").returncode, 0)
+        self.assertEqual(run("ask", "t", f, "--lede-holds").returncode, 0, "asked once the page is known")
+
+    def test_a_stored_question_is_written_out_to_edit(self):
+        # A re-ask sends the file as the whole question, and a session without its own copy read the stored record to
+        # rewrite it (blind test, 22 December 2026).
+        self.init()
+        stored = {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60), "history": [{"at": iso(90)}],
+                  "details": "<p>Sources.</p>", "blocking": "The rocks."}
+        d = self.listing_of(self.tmp / "r", {"items": [("g1", stored, 4)], "people": [], "receipts": []})
+        r = self.run_q("item", "t", "G1", "--listing", d)
+        self.assertIn("version 4", r.stdout)
+        f = Path(re.search(r"written to (\S+\.json)", r.stdout).group(1))
+        body = json.loads(f.read_text(encoding="utf-8"))
+        self.assertEqual(body["details"], "<p>Sources.</p>")
+        self.assertEqual(body["choices"], GOOD["choices"])
+        for field in ("status", "askedAt", "history"):
+            self.assertNotIn(field, body, "the script's own fields stay out of an edit")
+        self.assertIn("--version 4", r.stdout)
+        self.run_q("answers", "t", d)
+        self.assertIn("version 4", self.run_q("item", "t", "g1").stdout, "the newest listing by default")
+        self.assertIn("not in the listing", self.run_q("item", "t", "G9", ok=False).stdout + self.run_q("item", "t", "G9", ok=False).stderr)
+
+    def test_status_shows_the_line_and_the_open_questions(self):
+        # "Read the line before saying it holds" and "re-rank at every report", with no command that showed either:
+        # sessions read the stored records instead (blind test, 22 December 2026).
+        self.init()
+        self.run_q("config", "t", "--lede", "<b>1 Jan:</b> G2 is open.")
+        d = self.listing_of(self.tmp / "r", {"items": [("g1", {**GOOD, "ref": "G1", "status": "done"}, 1),
+                                                       ("g2", {**GOOD, "ref": "G2", "title": "Rock size", "priority": 2}, 1),
+                                                       ("g3", {**GOOD, "ref": "G3", "title": "Rivers", "priority": 1, "lowPriority": True}, 1),
+                                                       ("g4", {**GOOD, "ref": "G4", "title": "Snow", "priority": 5, "blocking": "Peaks."}, 1)],
+                                             "people": [], "receipts": []})
+        self.run_q("answers", "t", d)
+        out = self.run_q("status", "t").stdout
+        self.assertIn("Status line: 1 Jan: G2 is open.", out)
+        lines = [l for l in out.splitlines() if l.startswith("- ")]
+        self.assertEqual([l.split()[1] for l in lines], ["G4", "G2", "G3"], "Blocking first, then by priority, low priority last")
+        self.assertIn("Blocking", lines[0])
+        self.assertNotIn("- G1", out, "closed questions aren't listed")
+
     def test_records_of_any_shape_are_read_safely(self):
         # Anyone the queue is shared with writes their own records directly, in any shape. Every field the script reads,
         # given every wrong type, must never stop answers or take-in for everyone, nor print as someone's answer.
@@ -1200,6 +1258,21 @@ class QueueScript(unittest.TestCase):
             self.assertEqual(r.returncode, 0)
         refs = sorted(json.loads(f.read_text())["ref"] for f in files)
         self.assertEqual(refs, sorted(f"G{n}" for n in range(1, 9)))
+
+    def test_an_empty_collection_is_listed_without_a_file(self):
+        # db_list saves no file for an empty collection, and `listed` needed one: take-in then stopped for receipts it
+        # had been told were none, and the session had to pin each one =new by hand.
+        self.init()
+        d = self.listing_of(self.tmp / "r", {"items": [("g1", {**GOOD, "ref": "G1", "askedAt": iso(60)}, 1)],
+                                             "people": [("u_owner", {"submittedAt": iso(1)}, 1)],
+                                             "people/u_owner/answers": [("g1", {"choice": "16", "at": iso(5)}, 1)]})
+        r = self.run_q("take-in", "t", d, ok=False)
+        self.assertIn("no file when it found none", r.stdout + r.stderr)
+        self.run_q("listed", d, "receipts", "--next-cursor", "")
+        receipt = next(w for w in self.writes(self.run_q("take-in", "t", d)) if w["collection"] == "receipts")
+        self.assertNotIn("ifVersion", receipt, "a new receipt, written unpinned")
+        r = self.run_q("listed", self.tmp / "r2", "items", "--next-cursor", "abc", ok=False)
+        self.assertIn("name the file db_list saved", r.stdout + r.stderr)
 
     def test_a_bad_pin_is_refused_plainly(self):
         self.init()

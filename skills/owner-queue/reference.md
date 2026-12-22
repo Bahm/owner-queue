@@ -84,7 +84,7 @@ Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "
 - For information (48 hours)
 - Done
 
-Anything else stays at the bottom of the screen while the questions above it scroll, showing only its box; at its own place it shows all of it. On a screen under 32rem tall it doesn't stick.
+Anything else stays at the bottom of the screen while the questions above it scroll, showing only its box; at its own place it shows all of it. On a screen under 46rem tall it doesn't stick.
 
 Answers save as typed: choices at once, notes 0.8 s after the last keystroke, on leaving the box, and on leaving the page. Typing is also kept in the browser until the store confirms it, so a reload or a republish loses nothing. A second click on a chosen option takes it back. A refused save turns the page read-only, with Copy all answers as the fallback.
 
@@ -142,3 +142,58 @@ It exits when the queue's own page has written a new submit mark, once per submi
 - `--list` prints every page with owner-queue keys.
 
 Only the owner's own copy of the page writes the mark, and only while the wake flag is on.
+
+## The steps in full
+
+SKILL.md keeps the rules that need judgment; the script prints the rest when it applies. This is what it does and why.
+
+### Starting a queue
+
+`init` prints the publish steps for both tools. With claude-artifacts: `publish_files`, then `declare_capabilities` with the printed capabilities, then `db_whoami` for the owner's user id; the slug is the artifact id. With the Artifact tool: publish, `Artifact read` once for the artifact id, ArtifactData `list` `data/users/me`. Then `Q bind <slug> --url URL --artifact-id ID --owner UID --version VERSION_ID` with the last version published. A `config/page` with `template: "owner-queue"` and `version: 2` is a 2.0 queue.
+
+### Reading answers
+
+- `answers` and `take-in` stop while a page of a listing is missing. A collection db_list found empty (count 0, no file) is recorded with `Q listed <dir> <collection> --next-cursor ""` and no file: a listed, empty `receipts` lets `take-in` write each receipt as new, unpinned.
+- An answer older than its question's `askedAt` belongs to an earlier round and isn't listed. An answer to a closed question is listed only if it was saved after the question was taken in (a save already on its way when it closed); `take-in` then takes it in again, so it's listed once.
+- An answer still being written is listed by question only, and `take-in` leaves it, Anything else included.
+- `take-in` stops if `people` wasn't listed. The store takes a write to an existing record only pinned to its version: a listing saved with `listed` carries them. For an ArtifactData listing give `--pins "<ref>=<version> receipts/<uid>=<version> …"` and `--free <uid>=<version>`; an empty collection leaves no folder there, so pin `receipts/<uid>=new` when it found none. A receipt's pin is the version of `receipts/<uid>`, never of `people/<uid>`. Without a pin it needs, `take-in` says which.
+- `take-in` closes every answered question (the page shows the answers on it), clears each "Anything else" pinned to the version the listing showed, so nothing typed since is lost, and writes nothing under For information: each sender sees "Claude took in your answers on …". An answer to a question `for` someone else is marked read on the page ("Claude read your note on …; the owner decides this one"), with the reply right under it. An answer to a Scheduled question is taken in like any other.
+- `close` refuses a question that the newest listing on this machine (the last `answers` or `take-in` folder) shows with an answer to take in, and names them all; so does `wait`.
+
+### Writing a question
+
+- A new question gets the next number, written into the file, so running `ask` on it again before sending keeps that number. With `--version`, `ask` names any field the newest listing shows stored that the file leaves out. It warns on a field name the page doesn't read (it would never show).
+- `ask` refuses a re-ask with neither `--answers` nor `--no-reply`, since it can't tell whether a note led to it; one after a note from anyone the question is `for` without a reply; and a reply over 300 characters. With `--answers`, `--no-reply` names any note it leaves unanswered. On a queue whose published page predates the reply box, it only warns. Add `--unsubmitted <uid>` if `take-in` had it.
+- `ask` warns when a new ref skips numbers never asked.
+
+### Replies
+
+Whoever wrote the note a re-ask answers sees their note, quoted from their own answer, with the reply under it, between the ask and the context; everyone else sees the reply under that note in Previous answers. It goes once they answer again, or once the note changes. One `--reply` goes under every note it answers.
+
+### Why questions are written this way
+
+In blind tests on nine long real questions (20 November 2026), "write what shows first, then fold only what it cut" showed half the words and kept every fact, 99% of the essential ones where the question shows. Folding by kind of content instead ("evidence goes in More detail") hid about 4% of them and readers decided less surely; a word cap lost them outright; "more concisely" left the point buried. `ask` prints how many words show, and warns above 500, on file paths and on tags like [estimate] where the question shows, and on a re-ask a quarter longer than the round before.
+
+### What lint checks
+
+- `blocking`: the page shows a "Blocking" chip and row while the question is open, and sorts it ahead of the rest, so it leads the three most urgent. `close`, `wait` and `take-in` remove it.
+- "You": once `answers` or `take-in` has seen anyone besides the owner in `people`, `fyi` and `config` refuse "you" and "your" in For information, the status line and panels, outside quotes; `--allow-you` keeps a deliberate one.
+- Links in a `yours` step go in a step's text as `[label](https://…)` (or the bare address), never as HTML, which shows as its tags there, and never alone in `command`, which shows it in a Copy box (links written either way reached the owner broken; lint refuses the first and warns on the second). `ask`, `close`, `take-in`, `fyi` and `config --lede` warn on a pull request handed over to merge that no open `yours` step links, in the newest listing or written since (the owner once had to ask why one wasn't on the queue).
+- Times: lint warns on "UTC".
+- Pictures: lint refuses data: URIs.
+- A text the page shows that is only a file's name or path (`@~/q/lede.html`, `drafts/fyi.html`) is refused by `ask`, `fyi`, `config`, `close`, `wait` and `take-in`: the page would show the name, not what the file holds. A step's `command`, a `prompt` and a `source` may be paths.
+- `fyi` warns above 100 words that show, and stamps each entry. `config --lede` warns above 80 words and refuses above 400. `Q prune` prints the query for entries older than 48 hours; `--listing <dir>` reads its result.
+- The status line alone doesn't count for `check-reported`: the next one replaces it.
+
+### At a wake
+
+`Q verify <slug> <version> --store <dir>` names any text on the page that is only a file's name, and any question asked on this machine whose batch never reached the page ("asked here, not on the page: G43"; `take-in` says it too). Send that batch or ask again; `Q ack-unsent <slug> <ref>…` for one settled another way.
+
+### Migrating a 1.x queue
+
+For a 1.x queue: questions in a `content/page` record or inside the page HTML.
+
+1. Save the source: `db_get` `content/page` with `as_file` (ArtifactData `get` with `out_dir`), or the page's HTML from `read_artifact`. Save the old answers too: `answers` listed into a folder with `Q listed`.
+2. `Q init "<title>" --prefix <its prefix>`, then `Q migrate <slug> <source> --answers <dir>`. Nothing is sent yet. Read its warnings. Take in any answers it lists as not yet taken in, before switching.
+3. With the owner's go-ahead, republish the queue's URL with the new page and capabilities. Then `Q bind`, send the config and migration batches, and `Q published`. Old records stay in the store; the new page ignores them.
+4. Re-rank the migrated questions, whose reasons say "Re-rank it", and re-add flags the owner wants.

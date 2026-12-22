@@ -756,6 +756,18 @@ def page_has(state, feature):
     return feature in (state.get("pageFeatures") or {}).get(state.get("publishedTemplate") or "", [])
 
 
+def page_unknown(state):
+    """After `adopt`, this machine has never published the queue, so which page is live is unknown: the refusals said
+    the page was old, and one session inlined a question's details into its context to get past it (blind test, 22
+    December 2026). The session that adopted the queue owns it, and republishing once settles it."""
+    return state is not None and not state.get("publishedTemplate")
+
+
+ADOPTED = ("this machine doesn't know which page is live (the queue was adopted here, and adopting doesn't read the page), "
+           "so {what} might not show. This session owns the queue now: republish the page once (`queue.py render`, "
+           "publish, `queue.py published`) and ask again.")
+
+
 def cmd_init(a):
     slug = a.slug or slug_of(a.title)
     folder = cache_root() / slug
@@ -1215,7 +1227,9 @@ def cmd_ask(a):
         warnings.append(f"{item.get('ref') or doc_id}: this edit (no --reask) sends status \"{item['status']}\" as it is: on a "
                         "closed question, \"open\" puts it back with its old outcome. To ask again, use --reask; to close or "
                         "schedule it, use close or wait; otherwise take status out of the file.")
-    if isinstance(item.get("blocking"), str) and not page_has(state, "blocking"):
+    if isinstance(item.get("blocking"), str) and not page_has(state, "blocking") and page_unknown(state):
+        warnings.append(f"{item.get('ref') or doc_id}: " + ADOPTED.format(what="the \"Blocking\" chip"))
+    elif isinstance(item.get("blocking"), str) and not page_has(state, "blocking"):
         warnings.append(f"{item.get('ref') or doc_id}: this queue's published page predates the \"Blocking\" chip, so it won't "
                         "show yet. The session that owns the queue republishes it (`queue.py render`, Artifact publish, "
                         "`queue.py published`).")
@@ -1282,7 +1296,8 @@ def reading_load(state, a, new, doc_id, item, errors, warnings):
     words it shows without a click."""
     ref = item.get("ref") or doc_id
     if item.get("details") is not None and not page_has(state, "details"):
-        errors.append(f"{ref}: this queue's published page predates More detail, so `details` wouldn't show at all. "
+        errors.append(f"{ref}: " + ADOPTED.format(what="`details`") if page_unknown(state) else
+                      f"{ref}: this queue's published page predates More detail, so `details` wouldn't show at all. "
                       "Republish it first (`queue.py render`, Artifact publish, `queue.py published`).")
     texts = shown_texts(item)
     shown = sum(map(word_count, texts))
@@ -1465,7 +1480,8 @@ def cmd_prune(a):
 def list_how(root, collections="each collection"):
     """How to save a listing under root, with either toolset."""
     return (f"list {collections} with ArtifactData `out_dir` {root}, or with claude-artifacts `db_list` (`as_file` true, "
-            f"limit 1000), then `queue.py listed {root} <collection> <the file it saved> --next-cursor \"<its nextCursor>\"`")
+            f"limit 1000), then `queue.py listed {root} <collection> <the file it saved> --next-cursor \"<its nextCursor>\"` "
+            "(no file when it found none)")
 
 
 LISTING_META = ".listing.json"
@@ -1701,6 +1717,9 @@ def cmd_listed(a):
     if seen and seen.get("complete"):
         die(f"{coll} is already saved whole under {root}. Save each new listing in a new, empty folder, so records "
             "deleted since can't linger.")
+    if not a.file and (a.next_cursor or seen):
+        die(f"No file for {coll}: name the file db_list saved. Only a collection db_list found empty (count 0, no file, "
+            "no nextCursor) is recorded without one.")
     folder = root / coll
     folder.mkdir(parents=True, exist_ok=True)   # an empty collection still says "listed, none"
     saved = skipped = large = 0
@@ -1956,7 +1975,7 @@ def cmd_take_in(a):
         die("Pin each write to the version the listing showed (a store write to an existing record needs it): "
             f"add --pins \"{' '.join(f'receipts/{n}=?' if n.startswith('u_') else f'{n}=?' for n in need)}\"" +
             ("" if receipts_listed or not unread else f". No receipts/ under {root}: {list_how(root, '`receipts`')} for "
-             "their versions. If that listing finds none, pin each receipt =new (receipts/<uid>=new)."))
+             f"their versions. If db_list finds none, record that: `queue.py listed {root} receipts --next-cursor \"\"`, with no file."))
     refs = []
     for item_id in taken:
         data = {"status": "done", "takenAt": stamp(read_at), "order": int(t.timestamp()), **{f: {"__delete__": True} for f in OPEN_FIELDS}}
@@ -2249,6 +2268,46 @@ def cmd_status(a):
                       "owner": s.get("owner"), "nextRef": f"{s['prefix']}{s['next']}",
                       "unattendedWake": bool(u.get("unattendedWake")), "collaboratorWake": bool(u.get("collaboratorWake")),
                       "lastPublished": (s.get("publishedVersions") or [None])[-1], "configVersion": s.get("configVersion")}, indent=1) + template_notice(s))
+    # What a re-rank and "read the line before saying it holds" need: no command showed either, and sessions read the
+    # stored records to find them (blind test, 22 December 2026).
+    print("Status line: " + (strip_tags(str(s["config"].get("lede") or "")).strip() or "(none)"))
+    listing = (s.get("listing") or {}).get("dir")
+    items = read_items(Path(listing)) if listing and Path(listing, "items").is_dir() else {}
+    open_ = sorted(((i, it) for i, it in items.items() if it.get("status") not in ("done",)),
+                   key=lambda x: (not isinstance(x[1].get("blocking"), str), bool(x[1].get("lowPriority")), x[1].get("priority") if isinstance(x[1].get("priority"), (int, float)) and not isinstance(x[1].get("priority"), bool) else 99))
+    if not listing:
+        print("Open questions: none listed on this machine yet (list `items` and run `answers`).")
+    else:
+        print(f"Open questions in the newest listing ({listing}):" + ("" if open_ else " none"))
+        for i, it in open_:
+            tags = [t for t, on in (("Blocking", isinstance(it.get("blocking"), str)), ("low priority", it.get("lowPriority")),
+                                     (shown_status(it.get("status")), it.get("status") not in (None, "open"))) if on]
+            print(f"- {it.get('ref') or i} (priority {it.get('priority', '?')}{', ' + ', '.join(tags) if tags else ''}): "
+                  f"{strip_tags(str(it.get('title') or '')).strip()[:100]}")
+
+
+def cmd_item(a):
+    """Writes a question as it's stored into a file to edit: `ask --version` sends the file as the whole question, and
+    a session that hadn't kept its own (another machine, an adopted queue) read the stored record itself to rewrite it
+    (blind test, 22 December 2026). Only the fields a session writes, so the edit sends nothing of the script's."""
+    state = load_state(a.slug)
+    root = Path(a.listing or (state.get("listing") or {}).get("dir") or "")
+    if not str(root) or not (root / "items").is_dir():
+        die("No listing of `items` on this machine: " + list_how(root if str(root) else Path("<dir>"), "`items`") +
+            ", then `queue.py item` with --listing <dir>.")
+    item_id = id_for(state, a.ref)
+    item = read_items(root).get(item_id)
+    if not isinstance(item, dict):
+        die(f"{a.ref}: not in the listing under {root}.")
+    out = {"ref": item.get("ref") or a.ref, "title": item.get("title"), **{k: item[k] for k in EDIT_FIELDS if k in item}}
+    folder = cache_root() / a.slug / "edit"
+    folder.mkdir(parents=True, exist_ok=True)
+    f = folder / f"{item_id}.json"
+    f.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    version = read_versions(root, "items").get(item_id)
+    print(f"{out['ref']} as stored{f', version {version}' if version else ''}, written to {f}. Edit it there, then "
+          f"`queue.py ask {a.slug} {f} --version {version or 'N'}` (with --reask to ask it again). The file is the whole "
+          "question: a field taken out is removed.")
 
 
 def cmd_capabilities(a):
@@ -2287,7 +2346,8 @@ def main():
     p = sub.add_parser("adopt"); p.add_argument("slug"); p.add_argument("dir"); p.add_argument("--url", required=True)
     p.add_argument("--artifact-id", required=True); p.add_argument("--version", required=True, help="the live version, from get_artifact")
     p.add_argument("--prefix"); p.add_argument("--owner"); p.set_defaults(fn=cmd_adopt)
-    p = sub.add_parser("listed"); p.add_argument("dir"); p.add_argument("collection"); p.add_argument("file", nargs="+")
+    p = sub.add_parser("listed"); p.add_argument("dir"); p.add_argument("collection"); p.add_argument("file", nargs="*",
+                                                                                                      help="none when db_list found the collection empty")
     p.add_argument("--next-cursor", help="the nextCursor db_list gave for this page (\"\" when none)"); p.set_defaults(fn=cmd_listed)
     p = sub.add_parser("config-saved"); p.add_argument("slug"); p.add_argument("version"); p.set_defaults(fn=cmd_config_saved)
     p = sub.add_parser("published"); p.add_argument("slug"); p.add_argument("version"); p.set_defaults(fn=cmd_published)
@@ -2332,6 +2392,8 @@ def main():
     p.add_argument("--unattributed", choices=("owner", "unknown"), default="unknown", help="whose the 1.x answers without a `by` are")
     p.set_defaults(fn=cmd_migrate)
     p = sub.add_parser("status"); p.add_argument("slug", nargs="?"); p.set_defaults(fn=cmd_status)
+    p = sub.add_parser("item", help="write a stored question into a file to edit"); p.add_argument("slug"); p.add_argument("ref")
+    p.add_argument("--listing", metavar="DIR", help="a listing of items (default: the newest one on this machine)"); p.set_defaults(fn=cmd_item)
     p = sub.add_parser("capabilities"); p.set_defaults(fn=cmd_capabilities)
     p = sub.add_parser("render"); p.add_argument("slug"); p.set_defaults(fn=cmd_render)
     a = ap.parse_args()
