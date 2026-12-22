@@ -31,7 +31,7 @@ class NoPrompt(unittest.TestCase):
         return json.loads(r.stdout)["hookSpecificOutput"]["permissionDecisionReason"] if r.stdout.strip() else None
 
     def test_a_question_in_the_box_is_refused_in_a_queue_session(self):
-        # roc-ui's weekly retrospective, 22 December: four calls with a question and buttons, for steps its queue had.
+        # A session made four calls with a question and buttons, for steps its queue already had.
         q = self.queue_session()
         reason = self.run_hook(BOX, {**ASK, **RECAP}, q)
         self.assertIn("never in the app's next-step box", reason)
@@ -50,7 +50,7 @@ class NoPrompt(unittest.TestCase):
         other = self.transcript({"type": "user", "message": "fix the login page"})
         self.assertIsNone(self.run_hook(BOX, {**ASK, **RECAP}, other), "a project with no queue keeps the app's box")
         self.assertIsNone(self.run_hook("AskUserQuestion", {"questions": []}, other))
-        # Every session lists the installed skills, this one by name: a scratch session of 30 October with no queue matched.
+        # Every session lists the installed skills, this one by name: a scratch session with no queue matched.
         listed = self.transcript({"type": "attachment", "attachment": {"type": "skill_listing", "content":
                                   "- owner-queue:owner-queue: Use when the user runs /owner-queue, asks to create, attach to …"}})
         self.assertIsNone(self.run_hook(BOX, {**ASK, **RECAP}, listed), "the skill listed, never used")

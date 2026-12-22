@@ -6,7 +6,7 @@ from unittest import mock
 from pathlib import Path
 
 # Every temp folder this run makes, ours and the scripts' and the browser's, goes in one folder removed when the run
-# ends: before, each run left its folders in the temp dir, over a thousand of them (the roc-ui session, 22 October).
+# ends: before, each run left its folders in the temp dir, over a thousand of them.
 if not os.path.basename(tempfile.gettempdir()).startswith("owner-queue-tests-"):
     tempfile.tempdir = os.environ["TMPDIR"] = tempfile.mkdtemp(prefix="owner-queue-tests-")
     atexit.register(shutil.rmtree, tempfile.tempdir, True)
@@ -29,8 +29,8 @@ def iso(minutes_ago=0.0):
 
 
 def owner_done():
-    """The owner pressed Submit after answering, and that submit was read: their answers count (the owner, 20 November:
-    "as a rule, you should wait for Submit"), with no receipt left to write."""
+    """The owner pressed Submit after answering, and that submit was read: their answers count, with no receipt
+    left to write."""
     return {"people/u_owner": {"submittedAt": iso(5)}, "receipts/u_owner": {"readAt": iso(4)}}
 
 
@@ -46,7 +46,7 @@ class QueueScript(unittest.TestCase):
         self.env = {**os.environ, "XDG_CACHE_HOME": str(self.tmp)}
 
     def run_q(self, *args, ok=True, holds=True):
-        # A change to the open questions needs --lede or --lede-holds (O29); tests about other things say it holds.
+        # A change to the open questions needs --lede or --lede-holds; tests about other things say it holds.
         if holds and args and args[0] in ("ask", "close", "wait", "take-in") and not {"--lede", "--lede-holds"} & set(map(str, args)):
             args = (*args, "--lede-holds")
         r = subprocess.run([sys.executable, str(QUEUE), *map(str, args)], env=self.env, capture_output=True, text=True, encoding="utf-8")
@@ -97,7 +97,7 @@ class QueueScript(unittest.TestCase):
         self.assertIn("askedAt", json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8")))
 
     def test_an_ask_never_sent_is_named_and_a_numbering_gap_warns(self):
-        # Block4Block marketing, 2 December: MK43's batch was printed and never sent, MK44-46 never asked, MK47 asked next.
+        # One queue's 43rd question's batch was printed and never sent, 44-46 never asked, 47 asked next.
         self.init()
         self.run_q("ask", "t", self.item_file(GOOD))
         self.run_q("ask", "t", self.item_file(GOOD))
@@ -116,7 +116,7 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("not on the page", r.stdout)
 
     def test_an_ask_after_the_listing_was_saved_isnt_missing_from_it(self):
-        # roc-ui's 420 (3 December): asked half an hour after the listing take-in read, so the listing couldn't hold it.
+        # One question was asked half an hour after the listing take-in read, so the listing couldn't hold it.
         self.init()
         self.run_q("ask", "t", self.item_file(GOOD))
         listing = self.tmp / "listing"
@@ -207,7 +207,7 @@ class QueueScript(unittest.TestCase):
                 self.assertEqual(sorted(left), [], "written when it closed, and kept by the re-ask")
 
     def test_blocking_says_what_waits_and_ends_when_closed(self):
-        # The owner, 20 November: "We may want to add a "Blocking" tag", after asking whether open items hold work now or soon.
+        # A "Blocking" tag shows which open items hold work now or soon.
         self.init()
         body = lambda r: json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8"))
         for value in (True, "", "  "):
@@ -234,8 +234,8 @@ class QueueScript(unittest.TestCase):
         self.assertIn("predates the \"Blocking\" chip", r.stdout, "a page published before it can't show it yet")
 
     def test_an_edit_replaces_the_whole_question(self):
-        # The store merges an update, so a field the file left out kept its old value: three of God Game's rewrites
-        # (O31, 20 November) nearly kept a `source` they had dropped.
+        # The store merges an update, so a field the file left out kept its old value: three rewrites
+        # nearly kept a `source` they had dropped.
         self.init()
         body = lambda r: json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8"))
         sent = body(self.run_q("ask", "t", self.item_file({**GOOD, "source": "~/tmp/p6/verdict.out", "effort": "An hour."})))
@@ -256,14 +256,14 @@ class QueueScript(unittest.TestCase):
         self.assertEqual(sent["details"], "<p>Sources: ~/tmp/p6/verdict.out</p>")
         self.assertNotIn("askedAt", sent, "a plain edit keeps when it was asked, so answers stay attached")
         self.assertIn("It removes `for`, `source`, which the newest listing shows stored", r.stdout)
-        # Scheduled by an edit rather than by wait, it drops its priority as wait does (roc-ui-research's S71-S73, S89).
+        # Scheduled by an edit rather than by wait, it drops its priority as wait does.
         waiting = {k: v for k, v in GOOD.items() if k not in ("priority", "priorityReason")}
         sent = body(self.run_q("ask", "t", self.item_file({**waiting, "ref": "G1", "status": "waiting"}), "--version", "3"))
         self.assertEqual((sent["priority"], sent["priorityReason"]), ({"__delete__": True}, {"__delete__": True}))
 
     def test_ask_counts_what_shows_and_warns_on_the_habits_that_grew_it(self):
-        # The owner, 20 November: verbosity on every queue, without losing context. The median question doubled from
-        # October to November; rewrites written whole first, then folded only where that cut, kept every fact.
+        # Every queue had grown too long; shorter must not lose context. The median question doubled from
+        # one month to the next; rewrites written whole first, then folded only where that cut, kept every fact.
         self.init()
         out = lambda r: r.stdout + r.stderr
         r = self.run_q("ask", "t", self.item_file(GOOD))
@@ -297,7 +297,7 @@ class QueueScript(unittest.TestCase):
         self.assertEqual(self.writes(r), [])
 
     def test_check_reported_needs_a_report_after_the_last_commit(self):
-        # The owner, 10 December: a session built and decided things all day and reported them only in chat.
+        # A session built and decided things all day and reported them only in chat.
         self.init()
         repo = self.tmp / "repo"; repo.mkdir()
         def git(*args, at=None):
@@ -324,7 +324,7 @@ class QueueScript(unittest.TestCase):
 
     def test_a_question_and_an_outcome_are_reports_too(self):
         # 2.29.0 counted only an fyi, though it told the session to report a decision as a question, and what's done
-        # about an answer goes in its outcome, never under For information as well (the owner, O14).
+        # about an answer goes in its outcome, never under For information as well.
         q, state = load("queue"), {"slug": "t"}
         self.init()
         with mock.patch.dict(os.environ, self.env):
@@ -340,8 +340,8 @@ class QueueScript(unittest.TestCase):
             self.assertGreater(closed, asked)
 
     def test_status_line_and_fyi_stay_short(self):
-        # The status line is one or two sentences (God Game's had grown to 1,606 words); For information is "a quick
-        # FYI ... with anything technical collapsed by default" (the owner, 25 October).
+        # The status line is one or two sentences (one had grown to 1,606 words); For information is a quick note,
+        # with anything technical folded away.
         self.init()
         out = lambda r: r.stdout + r.stderr
         self.assertNotIn("lede:", out(self.run_q("config", "t", "--lede", "<b>20 November:</b> G4 waits on the collaborator.")))
@@ -362,7 +362,7 @@ class QueueScript(unittest.TestCase):
         return folder
 
     def test_an_asked_at_in_the_future_is_flagged_and_counts_as_unset(self):
-        # The B4B collaborator, 3 December 2026: "can't select a choice". A question written by hand with local time marked
+        # A collaborator couldn't select a choice. A question written by hand with local time marked
         # Z (06:45 at UTC+8) had an askedAt six hours ahead, so each pick read as an earlier round.
         self.init()
         d = self.listing({"items/g1": {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(-360)},
@@ -373,8 +373,8 @@ class QueueScript(unittest.TestCase):
         self.assertIn("As now.", r.stdout, "the answer counts: the wrong stamp is taken as unset")
 
     def test_a_merge_handed_over_without_a_yours_step_warns(self):
-        # The Lectern queue, 26 November: "then the front page PR comes to you to merge" went into an outcome, the status
-        # line and chat, and no `yours` step carried it. The owner: "did you forget to utilize the owner queue for this?"
+        # "Then the PR comes to you to merge" went into an outcome, the status line and chat, and no `yours` step carried
+        # it, until the owner asked why it wasn't on the queue.
         out = lambda r: r.stdout + r.stderr
         self.init()
         pr = "https://github.com/o/site/pull/121"
@@ -427,7 +427,7 @@ class QueueScript(unittest.TestCase):
         return r
 
     def test_a_reask_after_a_note_needs_a_short_reply(self):
-        # The owner on roc-ui's question 326: answers to earlier notes were hard to spot. A re-ask after a note from someone
+        # Answers to earlier notes were hard to spot. A re-ask after a note from someone
         # it's for opens, for them, with that note and Claude's reply, so the script refuses one without a reply.
         self.init()
         self.run_q("ask", "t", self.item_file(GOOD))
@@ -477,7 +477,7 @@ class QueueScript(unittest.TestCase):
         d = listing({}, {"u_owner": iso(90)}, mine_submitted)
         self.reask("--answers", d)   # a note from an earlier round: answered then
         self.assertIn("nothing for it to answer", self.reask("--answers", d, "--reply", "x", ok=False).stdout)
-        self.reask("--answers", listing({"for": "collaborator"}, {"u_des": iso(3)}, submitted))   # still being written (O26)
+        self.reask("--answers", listing({"for": "collaborator"}, {"u_des": iso(3)}, submitted))   # still being written
         r = self.reask("--answers", listing({"for": "collaborator"}, {"u_des": iso(30)}, submitted), ok=False)
         self.assertIn("a note from a collaborator (u_des), whom it's for", r.stdout)
         earlier, changed, mine = iso(120), iso(100), iso(30)
@@ -527,8 +527,8 @@ class QueueScript(unittest.TestCase):
         self.assertIn("`reasked` is written by `ask --reask --reply`", r.stderr)
 
     def test_a_queue_whose_page_predates_the_box_gets_a_warning(self):
-        # Every queue's page shows the reply only once the session that owns it republishes it (the owner, 18 October).
-        # Until then the script warns instead of refusing (the owner on roc-ui's question 326).
+        # Every queue's page shows the reply only once the session that owns it republishes it.
+        # Until then the script warns instead of refusing.
         self.init()
         self.run_q("ask", "t", self.item_file(GOOD))
         state = self.tmp / "owner-queue" / "t" / "state.json"
@@ -573,7 +573,7 @@ class QueueScript(unittest.TestCase):
         self.assertEqual([w["doc_id"] for w in self.writes(self.run_q("close", "t", "233", "--outcome", "x", "--version", "1"))], ["q233"])
 
     def test_a_step_naming_a_button_the_page_lacks_is_refused(self):
-        # Lectern's CA300 (2 December): "There is no way to press done here, just an answer box."
+        # A collaborator found no way to press done, just an answer box.
         self.init()
         yours = {"title": "Merge it", "ask": "Merge the pull request?", "group": "yours", "priority": 2, "priorityReason": "x",
                  "steps": [{"text": "Merge it."}, {"text": "Press Done here."}]}
@@ -584,7 +584,7 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("no Done button", self.run_q("lint", self.item_file(fine)).stdout)
 
     def test_a_pick_naming_another_choice_is_refused(self):
-        # Lectern's CA287 and CA289 (2 December): the pick said "Move it…" while "Delete it" was marked Recommended.
+        # Two questions' picks said "Move it…" while "Delete it" was marked Recommended.
         self.init()
         swapped = {**GOOD, "pick": "Move it into its folder and keep it: unchecked.",
                    "choices": [{"key": "delete", "label": "Delete it", "primary": True, "pros": ["Clean."], "cons": ["Lost."]},
@@ -596,8 +596,8 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("names \"", self.run_q("lint", self.item_file(GOOD)).stdout)
 
     def test_a_pick_for_the_recommended_choice_passes_when_choices_open_alike(self):
-        # Right picks on this machine that opened like another choice but argued for the Recommended one (3 December):
-        # roc-ui's 385, 386 and 390, God Game's G217, B4B's B248 and B400.
+        # Right picks on this machine that opened like another choice but argued for the Recommended one:
+        # six on three queues.
         self.init()
         def item(pick, labels):
             return {**GOOD, "pick": pick, "choices": [{"key": f"c{i}", "label": label, "primary": i == 0, "pros": ["x"], "cons": ["y"]}
@@ -617,7 +617,7 @@ class QueueScript(unittest.TestCase):
         self.assertIn('the `pick` names "No"', r.stdout)
 
     def test_code_in_plain_text(self):
-        # O30's pros on this queue held <code>answers</code>, shown as its tags: backticks are what the page shows as code.
+        # One question's pros held <code>answers</code>, shown as its tags: backticks are what the page shows as code.
         yours = {"title": "Merge it", "ask": "Merge the pull request?", "group": "yours", "priority": 2, "priorityReason": "x"}
         r = self.run_q("lint", self.item_file({**GOOD, "pick": "16 m: <code>answers</code> lists it."}), ok=False)
         self.assertIn("Write code in `backticks`", r.stdout)
@@ -695,7 +695,7 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("mostly a pointer", self.run_q("ask", "t", self.item_file(GOOD)).stdout)
 
     def test_markdown_links_only_where_the_page_draws_them(self):
-        # Block4Block's Server Queue SQ80, 2 December: a [label](https://…) link in a step showed raw on a page older than
+        # A [label](https://…) link in a step showed raw on a page older than
         # the one that draws them, and the owner asked for a fix that holds everywhere.
         self.init()
         for field in ("ask", "pick", "priorityReason"):
@@ -714,7 +714,7 @@ class QueueScript(unittest.TestCase):
         self.assertEqual(self.writes(r), [])
 
     def test_links_in_plain_text(self):
-        # Block4Block's server queue, 27 November: a step's <a href> showed as its tags, and the owner said the links were broken.
+        # A step's <a href> showed as its tags, and the owner said the links were broken.
         yours = {"title": "Merge it", "ask": "Merge the pull request?", "group": "yours", "priority": 2, "priorityReason": "x"}
         tagged = {**yours, "steps": [{"text": 'Open <a href="https://github.com/o/r/pull/1">#1</a> and merge it.'}]}
         r = self.run_q("lint", self.item_file(tagged), ok=False)
@@ -754,8 +754,8 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("delegated", json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8")))
 
     def test_you_in_a_shared_queues_news(self):
-        # The owner, 23 October: in a queue shared with anyone else, "you" belongs only in a question with a `for`, since
-        # each reader takes it as themselves. Eight God Game news lines broke that rule later, so the script refuses it.
+        # In a queue shared with anyone else, "you" belongs only in a question with a `for`, since
+        # each reader takes it as themselves. Eight news lines on one queue broke that rule later, so the script refuses it.
         self.init()
         self.run_q("fyi", "t", "<p>Nothing is needed from you.</p>")   # nobody else reads it yet
         d = self.listing({"items/g1": {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60)},
@@ -783,7 +783,7 @@ class QueueScript(unittest.TestCase):
         self.run_q("config", "t", "--lede", "<b>14 November:</b> For the collaborator: G52.")
 
     def test_take_in_needs_people_and_receipts_listed(self):
-        # The God Game queue, 14 November: take-in ran on a listing without receipts/, and its unpinned receipt refused
+        # Take-in ran on a listing without receipts/, and its unpinned receipt refused
         # the whole batch at the store. Without people/, no Submit is seen and a collaborator's answers look unfinished.
         self.init()
         answers = {"items/g1": {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60)},
@@ -799,8 +799,8 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("if_version", receipt, "receipts listed, none for them: created, no pin needed")
 
     def test_a_change_to_the_open_questions_comes_with_the_status_line(self):
-        # The owner, O29, for every queue: the God Game line fell behind its questions twice, each time after an ask
-        # that left it alone (13 and 15 November).
+        # On every queue: one queue's line fell behind its questions twice, each time after an ask
+        # that left it alone.
         self.init()
         self.run_q("config-saved", "t", "7")
         f = self.item_file(GOOD)
@@ -838,8 +838,8 @@ class QueueScript(unittest.TestCase):
         self.assertEqual([x["collection"] for x in self.writes(r)], ["receipts"], "a receipt alone changes nothing open")
 
     def test_close_leaves_an_answered_question_to_take_in(self):
-        # roc-ui's queue, 30 and 31 October and 15 November: closing answered questions one at a time by hand left one
-        # open, its answer unread. take-in closes them all at once (the owner, O30).
+        # Closing answered questions one at a time by hand left one open, its answer unread, three times. take-in
+        # closes them all at once.
         self.init()
         close = lambda ref, ok=True: self.run_q("close", "t", ref, "--version", "1", "--outcome", "Withdrawn.", ok=ok)
         self.assertIn("No listing of this queue on this machine yet", close("G1").stdout)
@@ -871,7 +871,7 @@ class QueueScript(unittest.TestCase):
         self.assertIn("G1 has an answer to take in", r.stderr, "Scheduled, take-in skips it: its answer would never be read")
 
     def test_a_text_that_is_only_a_path(self):
-        # The God Game queue, 14 November: `config --lede @FILE` stored the reference as given, and the status line showed
+        # `config --lede @FILE` stored the reference as given, and the status line showed
         # the path for a day. --lede and --eyebrow read @FILE now, and no text the page shows may be only a file's name.
         self.init()
         lede = self.tmp / "lede-1114d.html"
@@ -892,7 +892,7 @@ class QueueScript(unittest.TestCase):
         self.assertIn("lede: '@/home/x/lede.html'", self.run_q("config", "t", "--sound", "beeps", ok=False).stdout,
                       "the whole config is written, so a path an earlier write left is refused too")
         self.run_q("config", "t", "--lede", "<b>14 November:</b> Nothing open. Notes: ~/q/notes.md, and A/B.")
-        bad = {**GOOD, "title": "~/Projects/roc-ui/q/g9.md",
+        bad = {**GOOD, "title": "~/Projects/game/q/g9.md",
                "choices": [{**GOOD["choices"][0], "label": "@./drafts/16.html"}, GOOD["choices"][1]]}
         r = self.run_q("ask", "t", self.item_file(bad), ok=False)
         self.assertIn("G1.title", r.stdout)
@@ -926,7 +926,7 @@ class QueueScript(unittest.TestCase):
         self.assertNotIn("Fix", self.run_q("verify", "t", "v1", "--store", self.listing({"items/g2": {**GOOD, "ref": "G2"}})).stdout)
 
     def test_an_answer_saved_after_take_in_is_listed_once(self):
-        # The God Game queue's G124 (14 November): the collaborator's note, edited 1.1 s after take-in closed it, was never
+        # A collaborator's note, edited 1.1 s after take-in closed it, was never
         # listed, since `answers` skipped every answer to a closed question. The page locks a closed question; a save
         # already on its way still lands after it.
         self.init()
@@ -1061,6 +1061,7 @@ class QueueScript(unittest.TestCase):
         self.assertEqual(call["slug"], "11111111-2222-3333-4444-555555555555", "the artifact id is the slug")
         self.assertEqual(call["files"], [{"op": "set", "path": f"feed/{old['doc_id']}", "file_path": old["file_path"]}])
         self.assertIn("db_write_files", r.stdout)
+        self.assertRegex(call["idempotencyKey"], r"^[A-Za-z0-9_-]{16,128}$", "the store refuses a shorter key or other characters")
         r = self.run_q("prune", "t", "f1=3")
         call = json.loads(next(l for l in r.stdout.splitlines() if l.startswith('{"slug"')))
         self.assertEqual(call["ops"], [{"op": "delete", "path": "feed/f1", "ifVersion": 3}], "a delete has no file: db_write")
@@ -1097,7 +1098,7 @@ class QueueScript(unittest.TestCase):
         self.assertIn("new, empty folder", r.stdout + r.stderr, "a collection is saved once per listing")
 
     def test_a_listing_missing_a_page_reads_nothing(self):
-        # db_list gives 100 records a page; roc-ui's queue has about 480 questions. Reading the first page alone made
+        # db_list gives 100 records a page; the largest queue has about 480 questions. Reading the first page alone made
         # every answer on the others look never given (the review, 22 December 2026).
         self.init()
         d = self.tmp / "read"
@@ -1272,7 +1273,7 @@ class QueueScript(unittest.TestCase):
         (d / "receipts/u_owner.json").unlink(); (d / "receipts").rmdir()
         r = self.run_q("take-in", "t", d, "--pins", "G1=1 G2=1 G3=1", "--free", "u_des=1", ok=False)
         self.assertIn('add --pins "receipts/u_des=? receipts/u_owner=?". No receipts/', r.stderr + r.stdout,
-                      "receipts not listed: a receipt that exists would refuse the whole batch unpinned (God Game, 14 November)")
+                      "receipts not listed: a receipt that exists would refuse the whole batch unpinned")
         put("receipts/u_owner", {"readAt": iso(3)})
         result = self.run_q("take-in", "t", d, "--pins", "G1=1 G2=1 G3=1 u_des=new", "--free", "u_des=1")
         receipt = next(w for w in self.writes(result) if w["collection"] == "receipts")
@@ -1288,9 +1289,8 @@ class QueueScript(unittest.TestCase):
         self.assertIn("half a thou", self.run_q("answers", "t", d, "--unsubmitted", "u_des").stdout)
 
     def test_the_owners_answers_wait_for_their_submit_too(self):
-        # roc-ui's queue, 20 November: the lead took in five answers the owner had saved but not submitted, since the
-        # owner's own answers counted without Submit. The owner: "Did you just take-in my answers? I don't think I clicked
-        # Submit yet." and "as a rule, you should wait for Submit".
+        # A session took in five answers the owner had saved but not submitted, since the owner's own answers counted
+        # without Submit. The owner's answers wait for their Submit too.
         self.init()
         d = self.listing({"items/g1": {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60)},
                           "items/g2": {**GOOD, "ref": "G2", "status": "open", "askedAt": iso(60)},
@@ -1301,7 +1301,7 @@ class QueueScript(unittest.TestCase):
         out = self.run_q("answers", "t", d).stdout
         self.assertIn("G1 Height level: 16 m", out)
         self.assertIn("Still writing, saved since their last Submit, so not shown or taken in: Anything else, G2.", out)
-        self.assertIn("as a rule, you should wait for Submit", out)
+        self.assertIn("their answers wait for it even when", out)
         self.assertIn("even when they've told you to check the queue", out)
         self.assertNotIn("half a thou", out); self.assertNotIn("in progr", out)
         written = {(w["collection"], w["doc_id"]) for w in self.writes(self.run_q("take-in", "t", d, "--pins", "G1=1 G2=1", "--free", "u_owner=1"))}
@@ -1337,7 +1337,7 @@ class QueueScript(unittest.TestCase):
         put("people/u_des/answers/anything-else", {"note": "Report: stuck twice.", "at": iso(6)})
         r = self.run_q("take-in", "t", d, ok=False)
         self.assertIn('--pins "G1=? G4=? G3=? receipts/u_des=?"', r.stdout + r.stderr,
-                      "it says which versions it needs, naming the receipt: u_des alone also matches people/u_des (God Game, 15 November)")
+                      "it says which versions it needs, naming the receipt: u_des alone also matches people/u_des")
         self.assertEqual(self.writes(r), [])
         r = self.run_q("take-in", "t", d, "--pins", "g1=3, G4=1 G3=2 people/u_des=5", ok=False)
         self.assertIn("Nothing written", r.stdout + r.stderr, "people/<uid> takes no pin here")
@@ -1372,7 +1372,7 @@ class QueueScript(unittest.TestCase):
         self.assertEqual([x for x in self.writes(r) if x["collection"] == "feed"], [], "take-in writes nothing under For information")
 
     def test_a_ref_written_as_a_number(self):
-        # roc-ui, 7 December: `ask` took "ref": 430 and stored a number, and the next take-in failed joining refs.
+        # `ask` took "ref": 430 and stored a number, and the next take-in failed joining refs.
         self.init(prefix="")
         r = self.run_q("ask", "t", self.item_file({**GOOD, "ref": 430}), ok=False)
         self.assertIn('`ref` must be text in quotes, such as "430"', r.stdout + r.stderr)
@@ -1524,7 +1524,7 @@ class Watcher(unittest.TestCase):
         self.assertEqual(state.read_text(encoding="utf-8"), "2026-10-17T08:00:00.000Z")
 
     def test_a_pass_caught_mid_rewrite_wakes_nobody(self):
-        # God Game, 23 October: LevelDB flushed and compacted while the watcher read, a file it had listed was gone,
+        # LevelDB flushed and compacted while the watcher read, a file it had listed was gone,
         # and that pass saw an older table's "ready" mark for a submit long taken in. It woke the session for nothing.
         state = Path(tempfile.mkdtemp()) / "k.handled"; state.write_text("2026-10-17T09:00:00.000Z")
         old = (5, self.origin, "owner-queue:k-1234:submitted", b"\x01" + json.dumps({"ready": True, "at": "2026-10-17T08:00:00.000Z", "by": "u_des"}).encode())

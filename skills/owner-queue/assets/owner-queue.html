@@ -78,18 +78,18 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); tex
 /* A chip wraps only when it alone is wider than its row: one that didn't (2.17.1's status tag) widened a phone's page. */
 .chip { font-family: var(--font-mono); font-size: .7rem; letter-spacing: .03em; padding: .08rem .45rem; border-radius: 999px; overflow-wrap: anywhere; background: var(--accent-soft); color: var(--accent); }
 .chip.due { background: var(--warn-soft); color: var(--warn); }
-/* Work waits on the answer now or soon: solid, so it reads on a folded card at a glance (the owner, 20 November).
+/* Work waits on the answer now or soon: solid, so it reads on a folded card at a glance.
    Chips start with a capital, as the owner wrote "Blocking" and as the kind and "For …" chips always did. */
 .chip.blocking { background: var(--warn); color: var(--surface); font-weight: 700; }
 .chip.for { background: var(--accent-soft); color: var(--accent); }
 /* A question someone else decides wears yellow wherever the viewer's own wear green, and says whose it is in solid
-   yellow: a collaborator answered God Game's G116, for the owner, three times (the owner, 23 October). */
+   yellow: a collaborator once answered one meant for the owner three times. */
 .item.not-mine { --accent: var(--rec); --accent-soft: var(--rec-soft); border-color: var(--rec-line); }
 .item.not-mine.is-answered { border-left-color: var(--rec-line); }
 .item.not-mine .opt[aria-checked="true"] { border-color: var(--rec-line); box-shadow: inset 3px 0 0 var(--rec-line); }
 .item.not-mine .chip.for { background: var(--rec); color: var(--accent-ink); font-weight: 700; }
 .chip.low { background: transparent; border: 1px solid var(--line); color: var(--muted); }
-/* A question number tapped on a phone opens a preview of that question under its line (the owner, 25 October). It
+/* A question number tapped on a phone opens a preview of that question under its line. It
    wears the colors of the question it shows, whatever the question it sits in wears. */
 .peek { --accent: var(--green); --accent-soft: var(--green-soft); display: grid; gap: .4rem; min-width: 0; padding: .6rem .75rem; border: 1px solid var(--accent); border-left-width: 4px; border-radius: 8px; background: var(--surface); color: var(--ink); font-size: .88rem; font-weight: 400; overflow-wrap: anywhere; }
 .peek > * { margin: 0; }
@@ -151,7 +151,7 @@ textarea.has-text { border-color: var(--accent); }
 details.history > summary { cursor: pointer; font-family: var(--font-mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 details.history[open] > summary { margin-bottom: .2rem; }
 /* "More detail": the evidence, derivations and sources a reader opens only to check something, folded so the question
-   reads in a minute (the owner, 20 November: verbosity on every queue, without losing context). */
+   reads in a minute, without losing context. */
 details.more > summary { cursor: pointer; font-family: var(--font-mono); font-size: .7rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 details.more[open] > summary { margin-bottom: .4rem; }
 .stamp { font-size: .78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
@@ -189,7 +189,7 @@ details.done .item { opacity: .85; }
 .placeholder strong { color: var(--ink); }
 .footer { font-size: .84rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: .8rem; display: grid; gap: .35rem; }
 #copyOut { width: 100%; min-height: 12rem; font-family: var(--font-mono); font-size: .8rem; }
-/* Anything else stays at the bottom of the screen while the questions above it scroll (the owner, 19 October).
+/* Anything else stays at the bottom of the screen while the questions above it scroll.
    Stuck, it shows only its box; at its own place, all of it. Too short a screen for both bars: it doesn't stick. */
 html { scroll-padding-bottom: var(--free-h, 0px); }
 #free-section { position: sticky; bottom: 0; z-index: 4; background: var(--bg); }
@@ -254,7 +254,7 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
 <script>
 "use strict";
 // A kind names the kind of question, never whose it is: the `for` chip says that, and each viewer reads "you" as
-// themselves, so "Your call" beside "For the owner" told a collaborator two things at once (the owner, 23 October).
+// themselves, so "Your call" beside "For the owner" told a collaborator two things at once.
 const DEFAULT_KINDS = { go: "Go-ahead", domain: "Judgment call", yours: "In person", review: "Review", house: "Housekeeping" };
 const FREE_ID = "anything-else";
 const FEED_HOURS = 48;
@@ -280,7 +280,7 @@ function arr(v) { return Array.isArray(v) ? v : []; }
 function nowIso() { return new Date().toISOString(); }
 function setStatus(text, error) { $("status").textContent = text || ""; $("status").classList.toggle("is-error", Boolean(error)); }
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-// Date.parse is only sure of three decimals; Python's isoformat() writes six (the owner's O21).
+// Date.parse is only sure of three decimals; Python's isoformat() writes six.
 function msOf(iso) { return Date.parse(String(iso ?? "").replace(/(\.\d{3})\d+(?=Z$)/, "$1")); }
 function when(iso) { const t = msOf(iso); return Number.isFinite(t) ? fmt.format(new Date(t)) : ""; }
 function store(key, value) { try { if (value === undefined) localStorage.removeItem(key); else localStorage.setItem(key, JSON.stringify(value)); } catch (e) {} }
@@ -295,8 +295,8 @@ function withCode(target, text) {
 }
 
 // withCode, plus links: [label](https://…) and bare https:// addresses outside the code. For the text of a step and
-// `needs`, where a person is sent to a page: written as HTML there, a link showed as its tags (Block4Block's server
-// queue, 27 November: "your links are broken").
+// `needs`, where a person is sent to a page: written as HTML there, a link showed as its tags, and the owner
+// found the links broken.
 const LINK = /\[([^\]\n]+)\]\((https?:\/\/[^\s()]+)\)|https?:\/\/[^\s<>"'`()\[\]]*[^\s<>"'`()\[\].,;:!?]/g;
 function withLinks(target, text) {
   const value = String(text ?? ""), parts = value.split("`"), paired = parts.length % 2 === 1;
@@ -426,10 +426,10 @@ function paintFeedFold() {
   $("feedFold").setAttribute("aria-expanded", String(!folded));
   $("feedFold").setAttribute("aria-label", (folded ? "Expand" : "Collapse") + " For information");
 }
-// A closed question carries one time, when it was closed (the owner, 18 October: "timestamps, but not excessively").
+// A closed question carries one time, when it was closed: timestamps, but not excessively.
 function closedAt(item) { return item.takenAt || (Number(item.order) > 1e9 ? new Date(Number(item.order) * 1000).toISOString() : ""); }
 // A collaborator's answer to a question someone else decides stays open as input; take-in marks it read, with an
-// optional reply (the owner's O16). The mark holds only while the answer is the one that was read.
+// optional reply. The mark holds only while the answer is the one that was read.
 function readMark(item, uid, a) { const r = isObj(item.read) && isObj(item.read[uid]) ? item.read[uid] : null; return r && a && String(r.answerAt) === String(a.at) ? r : null; }
 function readLines(target, r, decider, mine) {
   const line = el("p", "", (mine ? "Claude read your note on " : "Read on ") + when(r.at) + (decider ? "; " + decider + " decides this one." : "."));
@@ -437,8 +437,8 @@ function readLines(target, r, decider, mine) {
   if (r.reply) target.append(replyLine(r.reply, "reply|" + r.at));
 }
 function replyLine(text, key) { const p = el("p", "reply"); p.append(el("span", "who", "Claude: "), said(text, key, false)); return p; }
-// A question asked again after someone's note opens, for them, with that note and Claude's reply to it (the owner, on
-// roc-ui's question 326: answers to earlier notes were hard to spot). The note comes from their own answer, never from
+// A question asked again after someone's note opens, for them, with that note and Claude's reply to it (answers
+// to earlier notes were hard to spot). The note comes from their own answer, never from
 // Claude, and the reply holds only while that answer is still the one it answers: a newer note hides it.
 function reaskMark(item, uid, a) {
   const r = isObj(item.reasked) && isObj(item.reasked[uid]) ? item.reasked[uid] : null;
@@ -465,7 +465,7 @@ function foldSummary(id, item) {
 }
 
 // ---- times in the viewer's zone ----------------------------------------------------
-// Every time the page shows is the viewer's local time (the owner, 18 October: "no UTC"). A time Claude writes in
+// Every time the page shows is the viewer's local time, never UTC. A time Claude writes in
 // text is an ISO time (2026-10-18T02:52Z) or <time datetime="…">; here it becomes the viewer's time, the full
 // date and zone on hover.
 const ISO_TIME = /\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,6})?)?Z\b/g;   // up to microseconds, as Python writes them
@@ -561,8 +561,8 @@ function buildRefBy() {
   refBy = by;
 }
 // Where a link goes. A tap on a phone opens a preview of the question under the link's line instead, so it needs no
-// scrolling: on the owner's Android phone, jumps went nowhere much of the time while the laptop's worked (the owner,
-// 25 October, on God Game's G143).
+// scrolling: on the owner's Android phone, jumps went nowhere much of the time while the laptop's
+// worked.
 function refEl(a) { return a.dataset.item ? $("item-" + a.dataset.item) : $("feed-" + a.dataset.feed); }
 function byTouch(event) { return event.pointerType ? event.pointerType !== "mouse" : matchMedia("(pointer: coarse)").matches; }
 document.addEventListener("click", (event) => {
@@ -578,7 +578,7 @@ function jump(a, fromTop = a.getBoundingClientRect().top) {
   if (a.dataset.item && isFolded(a.dataset.item, items.get(a.dataset.item))) setFolds({ [a.dataset.item]: false });
   if (a.dataset.feed && folds["#feed"]) setFolds({ "#feed": false });
   target.style.scrollMarginTop = ($("bar").offsetHeight + 12) + "px";
-  // A long way goes at once: sliding the 29,000 px from God Game's G143 to G83 took 1.6 s, and a touch on the way
+  // A long way goes at once: sliding 29,000 px from one question to another took 1.6 s, and a touch on the way
   // stopped it short. Measured from the link, as a frame sized to the page is as tall as the page.
   const far = Math.abs(target.getBoundingClientRect().top - fromTop) > 2 * Math.min(innerHeight, screen.height || innerHeight);
   target.scrollIntoView({ block: "start", behavior: far || matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
@@ -636,7 +636,7 @@ function peekView(a) {
 }
 
 // A host that sizes this frame to the page, scrolling itself instead of the frame, grows the frame only after a link
-// has opened Done or unfolded its target, and that undoes the scroll (the owner, 23 October, on God Game's G111). So for
+// has opened Done or unfolded its target, and that undoes the scroll. So for
 // a moment after a link, each resize scrolls to the target again, until the viewer scrolls or types themselves.
 const VIEWER_MOVES = ["wheel", "touchstart", "keydown"];
 let stopFollowing = () => {};
@@ -655,13 +655,13 @@ function followResizes(scroll) {
 }
 
 // A question's askedAt ahead of this device's clock is a wrong stamp (written by hand, or local time marked Z; queue.py
-// refuses one): it would make every answer typed now read as an earlier round, so no choice seemed to take (the B4B
-// collaborator, 3 December: "can't select a choice"). Such a stamp counts as unset, and the page says so (futureAsked).
+// refuses one): it would make every answer typed now read as an earlier round, so no choice seemed to take (a
+// collaborator couldn't select a choice). Such a stamp counts as unset, and the page says so (futureAsked).
 const FUTURE_SKEW_MS = 2 * 60000;
 function askedAtOf(item) { const a = item && item.askedAt ? String(item.askedAt) : ""; return a && msOf(a) > Date.now() + FUTURE_SKEW_MS ? "" : a; }
 function futureAsked() { return [...items].filter(([, it]) => it && it.askedAt && sectionOf(it) === "open" && !askedAtOf(it)).map(([id, it]) => it.ref || id); }
 function isCurrent(item, answer) { const asked = askedAtOf(item); return Boolean(answer) && (!asked || String(answer.at || "") >= asked); }
-// An answer is a pick, a note, or both: a note alone answers a question with choices too (the owner, 18 October).
+// An answer is a pick, a note, or both: a note alone answers a question with choices too.
 function hasContent(item, a) { return Boolean(a && (a.choice || String(a.note || "").trim())); }
 function answerOf(uid, id) { return (answers.get(uid) || new Map()).get(id) || null; }
 function myAnswer(id) { const d = drafts.get(id); const s = me ? answerOf(me, id) : null; if (d && (!s || String(d.at) > String(s.at || ""))) return d; return s; }
@@ -881,7 +881,7 @@ function updateItem(id, item, rank, openCount) {
   if (changedKey(v, "choices", [choices, item.secondOpinion])) {
     v.opts.replaceChildren();
     for (const c of choices) {
-      // A box, not a button, so a question number in an option's text can be a link (the owner, 19 October).
+      // A box, not a button, so a question number in an option's text can be a link.
       const b = el("div", "opt"); b.tabIndex = 0; b.dataset.key = c.key; b.setAttribute("role", "radio");
       const lab = el("span", "opt-label"); withCode(lab, c.label);
       if (c.primary && item.group !== "yours") lab.append(el("span", "badge", "Recommended"));
@@ -1035,7 +1035,7 @@ function render() {
     view.count.textContent = String(list.length);
     view.root.hidden = key === "open" ? open.length > 0 && list.length === 0 : list.length === 0;
   }
-  // Newest first, as For information (the B4B collaborator, 18 October): `order` is the time a question was closed.
+  // Newest first, as For information: `order` is the time a question was closed.
   const doneList = all.filter(([, it]) => sectionOf(it) === "done").sort(([, a], [, b]) => (Number(b.order) || 0) - (Number(a.order) || 0));
   const doneNodes = doneList.map(([id, it]) => updateItem(id, it, 0, 0));
   const cur = [...$("done-list").children];
@@ -1290,7 +1290,7 @@ async function joinFiles(paths) {
   return new Blob(parts);
 }
 function relative(path) { const v = urlAsRead(path); return v && !/^[a-z][a-z0-9+.-]*:/i.test(v) && !v.startsWith("//") ? v : null; }
-// Why a save failed, in words, with the platform's code, so a report can name it (the God Game session, 22 October).
+// Why a save failed, in words, with the platform's code, so a report can name it.
 function saveFailed(e, filename) {
   const code = e && typeof e.code === "string" ? e.code : "", ext = (String(filename).match(/\.([a-z0-9]+)$/i) || [, "this"])[1].toLowerCase();
   const words = {

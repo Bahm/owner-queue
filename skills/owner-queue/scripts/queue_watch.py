@@ -134,7 +134,7 @@ def rows(problems=None):
 
     A file that can't be read, and a change in the set of files while they're read, go in `problems`: LevelDB
     flushes and compacts by writing new files and deleting old ones, so a pass that meets either may have missed
-    the newest writes while still seeing older ones, and must not be trusted (God Game's queue, 23 October: a pass
+    the newest writes while still seeing older ones, and must not be trusted (on one queue a pass
     during a 25 ms compaction saw an old "ready" mark for a submit long taken in, and woke the session for nothing)."""
     before = db_files()
     for f in before:

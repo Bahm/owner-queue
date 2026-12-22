@@ -2,9 +2,8 @@
 """In a session that works from an Owner Queue, the owner answers on the queue, never in a prompt that waits for them.
 
 SKILL.md: "Never ask through a blocking prompt (AskUserQuestion)". The desktop app also tells every session to end its
-turn with mcp__ccd_turn__wrap_up, with a question and buttons when the next move is the owner's. On 22 December roc-ui's
-weekly retrospective did that for steps its queue already asked for, and the owner said: "The blocking question you just
-asked here shouldn't be possible; that's what the owner queue is for."
+turn with mcp__ccd_turn__wrap_up, with a question and buttons when the next move is the owner's. A session that did that
+for steps its queue already asked for stopped and waited for the owner, which the queue exists to prevent.
 
 Claude Code runs this as a PreToolUse hook on both tools, with the call as JSON on stdin. It refuses AskUserQuestion, and
 wrap_up with anything filled in besides its recap (the app then draws no box), so a question field the app adds or
@@ -17,7 +16,7 @@ import sys
 BOX = "mcp__ccd_turn__wrap_up"
 # The skill's folder, as a path in the transcript: loading the skill writes "Base directory for this skill: …", and every
 # queue.py command names it. Not the skill's name, "owner-queue:owner-queue": every session's list of installed skills
-# holds it, and 11 sessions here with no queue matched on it alone (roc-ui's retrospective, 22 December). Windows paths
+# holds it, and 11 sessions with no queue matched on it alone. Windows paths
 # are written with escaped backslashes in JSON.
 MARKS = (b"skills/owner-queue", b"skills\\\\owner-queue")
 CHUNK = 1 << 20
@@ -25,8 +24,8 @@ TO_QUEUE = ("Put the question on this session's Owner Queue (`queue.py ask`) wit
             "already, and carry on with that default or with other work.")
 REASONS = {
     "AskUserQuestion": "owner-queue: never ask through a prompt that waits for the owner (SKILL.md). " + TO_QUEUE,
-    BOX: ("owner-queue: the owner answers on the Owner Queue, never in the app's next-step box (the owner, 22 December: "
-          "\"The blocking question you just asked here shouldn't be possible; that's what the owner queue is for\"). "
+    BOX: ("owner-queue: the owner answers on the Owner Queue, never in the app's next-step box, which stops "
+          "the session until they answer: the queue exists so that nothing does. "
           + TO_QUEUE + " Then send wrap_up again with its recap alone, and don't ask it in your closing message either. "
           "Refused: "),
 }

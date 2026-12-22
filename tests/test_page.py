@@ -6,7 +6,7 @@ from pathlib import Path
 from playwright.sync_api import sync_playwright
 
 # Every temp folder this run makes, ours and the scripts' and the browser's, goes in one folder removed when the run
-# ends: before, each run left its folders in the temp dir, over a thousand of them (the roc-ui session, 22 October).
+# ends: before, each run left its folders in the temp dir, over a thousand of them.
 if not os.path.basename(tempfile.gettempdir()).startswith("owner-queue-tests-"):
     tempfile.tempdir = os.environ["TMPDIR"] = tempfile.mkdtemp(prefix="owner-queue-tests-")
     atexit.register(shutil.rmtree, tempfile.tempdir, True)
@@ -136,7 +136,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("Copy prompt", self.text("#item-g5"))
 
     def test_a_steps_links_are_links(self):
-        # Block4Block's server queue, 27 November: a step written with <a href> showed its tags, "your links are broken".
+        # A step written with <a href> showed its tags, and the owner found the links broken.
         p = self.open()
         links = p.locator("#item-g5 .steps li:nth-child(2) a")
         self.assertEqual(links.all_inner_texts(), ["the results", "https://example.com/all"])
@@ -147,8 +147,8 @@ class PageTest(unittest.TestCase):
         self.assertIn("<b>no</b>", step, "HTML in a step stays text")
 
     def test_low_priority_ranks_after_the_rest(self):
-        # A low-priority question ranked above untagged ones by its number alone went against "most important first"
-        # (the owner, roc-ui's queue, 13 November): the tag now sorts first, the number within each part.
+        # A low-priority question ranked above untagged ones by its number alone went against "most important first":
+        # the tag now sorts first, the number within each part.
         data = seed()
         data["items/g2"]["lowPriority"] = True
         p = self.open(data)
@@ -157,7 +157,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("priority 5 of 5", self.text("#item-g2 .priority").lower(), "the tagged question ranks last")
 
     def test_blocking_ranks_first_with_its_chip(self):
-        # The owner, 20 November: "We may want to add a "Blocking" tag", to see which open items hold work now or soon.
+        # A "Blocking" tag shows which open items hold work now or soon.
         data = seed()
         data["items/g3"]["blocking"] = "The lower hills' laptop step, likely within a day."
         data["items/g6"]["blocking"] = "Stale: a Scheduled question holds nothing now."
@@ -174,8 +174,8 @@ class PageTest(unittest.TestCase):
         self.assertNotIn("Stale", p.locator("body").inner_text())
 
     def test_more_detail_folds_the_evidence(self):
-        # What a careful reader might check folds under "More detail", so the question reads in a minute (the owner,
-        # 20 November: verbosity on every queue, without losing context).
+        # What a careful reader might check folds under "More detail", so the question reads in a minute,
+        # without losing context.
         data = seed()
         data["items/g1"]["details"] = "<p>Measured in the ninth stage; see G2 for the line.</p>"
         p = self.open(data)
@@ -191,7 +191,7 @@ class PageTest(unittest.TestCase):
 
     def test_a_source_folds_under_more_detail(self):
         # A source names the file or report with the evidence: something to check, not to decide by. It showed below
-        # every question, uncounted, until roc-ui's rewrites of 346 and 356 moved theirs by hand (20 November).
+        # every question, uncounted, until two rewritten questions moved theirs by hand.
         data = seed()
         data["items/g1"]["source"] = "~/tmp/p6/verdict.out"
         p = self.open(data)
@@ -203,8 +203,7 @@ class PageTest(unittest.TestCase):
 
     def test_you_always_means_whoever_is_viewing(self):
         # Each viewer reads "you" as themselves, so the page's own words never use it for anyone else: a collaborator saw
-        # "Your call" next to "For the owner", and the owner's in-person steps under their own "Needs you, in person"
-        # (the owner, 23 October).
+        # "Your call" next to "For the owner", and the owner's in-person steps under their own "Needs you, in person".
         data = seed()
         data["items/g5"]["for"] = "owner"
         data["items/g8"] = {**data["items/g5"], "ref": "G8", "title": "Export the hand", "for": "collaborator", "priority": 6}
@@ -225,8 +224,8 @@ class PageTest(unittest.TestCase):
                 self.ctx.close(); self.ctx = None
 
     def test_someone_elses_question_is_yellow(self):
-        # A collaborator answered God Game's G116, for the owner, three times: its card wore the same green as their own
-        # (the owner, 23 October). Someone else's question now wears the page's yellow throughout.
+        # A collaborator answered a question meant for the owner three times: its card wore the same green as their own.
+        # Someone else's question now wears the page's yellow throughout.
         data = seed()
         data["items/g1"]["for"] = "owner"
         data["people/u_des/answers/g1"] = {"choice": "a", "choiceLabel": "G1 option A", "note": "", "at": iso(1)}
@@ -302,7 +301,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("too vague", self.text("#item-g1 .history"))
 
     def test_an_asked_at_in_the_future_still_takes_answers_and_says_so(self):
-        # The B4B collaborator, 3 December 2026: "can't select a choice". askedAt six hours ahead (local time marked Z).
+        # A collaborator couldn't select a choice: askedAt was six hours ahead (local time marked Z).
         data = seed()
         data["items/g1"]["askedAt"] = iso(-360)
         p = self.open(data)
@@ -442,7 +441,7 @@ class PageTest(unittest.TestCase):
         return data
 
     def test_a_reask_after_your_note_opens_with_the_reply(self):
-        # The owner on roc-ui's question 326: answers to earlier notes were hard to spot, folded under Previous answers. A
+        # Answers to earlier notes were hard to spot, folded under Previous answers. A
         # question asked again after someone's note opens, for them, with that note, from their own answer, and the reply.
         data = self.reasked_seed()
         reply = data["items/g1"]["reasked"]["u_owner"]["reply"]
@@ -769,7 +768,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(self.errors, [])
 
     def test_numbers_in_options_and_page_links_work(self):
-        # In the top half and still for 300 ms. A fixed 700 ms wait failed once on a busy machine (10 December).
+        # In the top half and still for 300 ms. A fixed 700 ms wait failed once on a busy machine.
         G3_LANDED = """() => {
             const top = document.getElementById('item-g3').getBoundingClientRect().top, now = performance.now();
             if (window.lastTop !== top) { window.lastTop = top; window.stillSince = now; }
@@ -798,8 +797,7 @@ class PageTest(unittest.TestCase):
 
     def test_a_link_lands_when_the_host_sizes_the_frame_to_the_page(self):
         # Opening Done and unfolding the question a link points to grows the page after the scroll. A host that sizes the
-        # frame to the page grows it a moment later, which undid the scroll: links into Done went nowhere (the owner,
-        # 23 October, on God Game's G111).
+        # frame to the page grows it a moment later, which undid the scroll: links into Done went nowhere.
         data, asked = seed(), iso(300)
         for n in (8, 9, 11):
             data[f"items/g{n}"] = {**decision(f"G{n}", n, asked), "status": "done", "takenAt": iso(200 - n), "order": 1792390000 + n,
@@ -820,8 +818,8 @@ class PageTest(unittest.TestCase):
         self.assertEqual(p.evaluate("scrollY"), scrolled, "once the viewer scrolls, a resize leaves the page where they put it")
 
     def test_a_tap_on_a_phone_shows_the_question_under_the_link(self):
-        # On the owner's Android phone, links that jump went nowhere much of the time while the laptop's worked (the
-        # owner, 25 October, on God Game's G143). A tap shows the question under the link instead; "Go to" still jumps.
+        # On the owner's Android phone, links that jump went nowhere much of the time while the laptop's worked.
+        # A tap shows the question under the link instead; "Go to" still jumps.
         data = seed()
         data["items/g2"]["choices"][0]["pros"] = ["Matches G7."]
         data["items/g1"]["context"] = "<p>Depends on G4.</p><p>Second paragraph.</p>"
@@ -861,7 +859,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("Question G1", peek.inner_text())
 
     def test_a_long_jump_lands_at_once(self):
-        # Sliding the 29,000 px from God Game's G143 to G83 took 1.6 s, and a touch on the way stopped it short.
+        # Sliding 29,000 px from one question to another took 1.6 s, and a touch on the way stopped it short.
         data = seed()
         for ref in ("g2", "g3"):
             data[f"items/{ref}"]["context"] = "<p>" + "Some background. " * 3000 + "</p>"

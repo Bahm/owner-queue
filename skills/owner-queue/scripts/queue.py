@@ -42,7 +42,7 @@ HERE = Path(__file__).resolve().parent
 TEMPLATE = HERE.parent / "assets" / "owner-queue.html"
 TOKEN = "__QUEUE_TITLE__"
 # The document around the page, as the Artifact tool wrapped it at publish time. The claude-artifacts tools that replaced
-# it (3 December) publish a file as it is, and want a whole document: without this, the page lost its viewport.
+# it publish a file as it is, and want a whole document: without this, the page lost its viewport.
 SKELETON = ('<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,'
             'viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);'
             'padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;'
@@ -53,7 +53,7 @@ CLOSED_FIELDS = ("takenAt", "order", "outcome", "undo")
 # What only an open question says: closing or scheduling one deletes them, so a re-ask states them afresh.
 OPEN_FIELDS = ("priority", "priorityReason", "blocking")
 FEED_HOURS = 48
-REPLY_MAX = 300   # a reply to the note that led to a re-ask: one or two plain sentences (the owner, roc-ui's question 326)
+REPLY_MAX = 300   # a reply to the note that led to a re-ask: one or two plain sentences
 FEATURES = re.compile(r"<!-- owner-queue page features: ([a-z ,-]*) -->")   # what a page can show, so the script knows
 BATCH_MAX = 50
 CAP = 256 * 1024
@@ -74,13 +74,13 @@ CHECKLIST = """Lint can't check these. Check each yourself before publishing:
     could change the pick.
   - Every claim and number checked against its source; earlier answers cited for no more than they said.
   - For a collaborator: their terms, nothing technical; an approach goes to them before it's built."""
-# What a question shows without a click, and how much of it a reader should have to read (the owner, 20 November:
-# verbosity on every queue). Nine long real questions, written whole and then folded only where that cut, showed 250 to
+# What a question shows without a click, and how much of it a reader should have to read (every queue had grown
+# too long). Nine long real questions, written whole and then folded only where that cut, showed 250 to
 # 690 words, six of them under 500, and kept every fact.
 SHOWN_FIELDS = ("title", "ask", "context", "pick", "priorityReason", "blocking", "effort", "cost", "undo", "unblocks", "needs")
 SHOWN_WARN = 500
-LEDE_WARN, LEDE_MAX = 80, 400   # the status line is one or two sentences; God Game's had grown to 1,606 words
-FYI_WARN = 100                  # "a quick FYI ... with anything technical collapsed by default" (the owner, 25 October)
+LEDE_WARN, LEDE_MAX = 80, 400   # the status line is one or two sentences; one had grown to 1,606 words
+FYI_WARN = 100                  # a quick note, with anything technical folded away
 FOLDED = re.compile(r"<details\b.*?</details\s*>", re.S | re.I)
 PATHLIKE = re.compile(r"~/\S+|(?<![\w/])(?:[\w.-]+/)+[\w.-]+\.(?:md|py|json|out|log|txt|sh|roc|rs|js|html|csv)\b")
 TAGS = re.compile(r"\[(?:estimate|arithmetic|inference|inferred|measured|not measured|traced|untested)[^\]]{0,40}\]", re.I)
@@ -222,7 +222,7 @@ MISNAMED = {"options": "choices", "detail": "context", "details": "context", "de
 
 
 def unread_fields(where, record, known, warnings):
-    """A field the page doesn't read never shows, and nothing says so (the B4B session's B305, the owner's O21)."""
+    """A field the page doesn't read never shows, and nothing says so."""
     for field in record:
         if field not in known:
             near = MISNAMED.get(field) if MISNAMED.get(field) in known else next(iter(difflib.get_close_matches(field, known, 1, 0.7)), None)
@@ -266,12 +266,15 @@ class Out:
             files = [{"op": w["op"], "path": f"{w['collection']}/{w['doc_id']}", "file_path": w["file_path"], **pin(w)}
                      for w in chunk if w["op"] != "delete"]
             deletes = [{"op": "delete", "path": f"{w['collection']}/{w['doc_id']}", **pin(w)} for w in chunk if w["op"] == "delete"]
+            # The same key on a retry returns the first write's result instead of writing twice; the store wants 16 to
+            # 128 letters, digits, _ or -.
+            key = re.sub(r"[^A-Za-z0-9_-]", "-", f"oq-{self.dir.name}-{n}")[:120]
             if files:
                 print(f"Send{of} with claude-artifacts db_write_files:")
-                print(json.dumps({"slug": slug, "files": files}, ensure_ascii=False))
+                print(json.dumps({"slug": slug, "files": files, "idempotencyKey": key + "-f"}, ensure_ascii=False))
             if deletes:
                 print(f"Send{of} with claude-artifacts db_write:")
-                print(json.dumps({"slug": slug, "ops": deletes}, ensure_ascii=False))
+                print(json.dumps({"slug": slug, "ops": deletes, "idempotencyKey": key + "-d"}, ensure_ascii=False))
             print(f"Or, with the ArtifactData tool, batch{of} on url {url}, writes:")
             print(json.dumps(chunk, ensure_ascii=False))
         if note:
@@ -302,10 +305,10 @@ def url_as_read(value):
 
 def lint_times(where, texts, warnings):
     """The page shows every time in the viewer's zone, but only times it can read: ISO times or <time datetime>.
-    Each text is checked on its own: joined, a < in one and a > in a later one hid what lay between (xbahm, O22)."""
+    Each text is checked on its own: joined, a < in one and a > in a later one hid what lay between."""
     if any(re.search(r"\b(UTC|GMT)\b|(?<![T\d])(?<!\d:)\d{1,2}:\d{2}(?::\d{2})?\s*Z\b", text) for text in texts):
         warnings.append(f"{where}: a time written for one zone (UTC). Write it as an ISO time, e.g. {stamp()[:16]}Z "
-                        f"(or <time datetime=\"…\">), and each viewer sees it in their own zone (the owner, 18 October).")
+                        f"(or <time datetime=\"…\">), and each viewer sees it in their own zone.")
 
 
 def lint_html(where, text, errors, warnings):
@@ -338,8 +341,8 @@ QUOTED_HTML = re.compile(r"<(q|blockquote)\b[^>]*>.*?</\1\s*>", re.I | re.S)
 
 def lint_you(state, where, text, errors, allowed=False):
     """Everyone a queue is shared with reads its news, and each takes "you" as themselves; there "you" belongs only in a
-    question with a `for` (the owner, 23 October). The rule alone didn't hold: eight God Game lines after it said "you" or
-    "your", so `fyi`, the status line and panels refuse it (the owner, 14 November). Quoted words are someone's own."""
+    question with a `for`. The rule alone didn't hold: eight lines on one queue after it said "you" or "your", so `fyi`,
+    the status line and panels refuse it. Quoted words are someone's own."""
     if allowed or not state.get("readers"):
         return
     plain = strip_tags(QUOTED_HTML.sub("“…”", str(text or "")))
@@ -368,7 +371,7 @@ def lint_item(item, state=None):
     if status not in ("open", "waiting", "done"):
         errors.append(f"{ref}: status must be open, waiting or done.")
     for field in ("ref", "id"):
-        # roc-ui's 430-436 went out as "ref": 430, and the next take-in failed on them (7 December).
+        # Seven questions went out as "ref": 430 and so on, and the next take-in failed on them.
         if item.get(field) is not None and not isinstance(item[field], str):
             errors.append(f"{ref}: `{field}` must be text in quotes, such as \"{item[field]}\", not a number.")
     if not str(item.get("title", "")).strip():
@@ -384,7 +387,7 @@ def lint_item(item, state=None):
         unread_fields(f"{ref}/{c.get('key')}", c, CHOICE_FIELDS, warnings)
     for s in steps:
         unread_fields(f"{ref} step", s, STEP_FIELDS, warnings)
-        # The page has no Done button: a step is answered in the box with Submit (Lectern's CA300, 2 December).
+        # The page has no Done button: a step is answered in the box with Submit.
         if re.search(r"\b(press|tap|click|hit)\s+(the\s+)?[\"“']?done\b", str(s.get("text", "")), re.I):
             errors.append(f"{ref} step: it says to press Done, but the page has no Done button, only the answer box. "
                           "Write: Write \"done\" in the box below and press Submit.")
@@ -400,11 +403,11 @@ def lint_item(item, state=None):
         if not str(item.get("priorityReason", "")).strip():
             errors.append(f"{ref}: an open question needs `priorityReason`: one sentence on what waiting costs.")
         if item.get("group") != "yours" and len(choices) < 2:
-            # Every open point is a decision with options (SKILL.md); one went out with none (the owner, 19 October).
+            # Every open point is a decision with options (SKILL.md); one went out with none.
             errors.append(f"{ref}: an open question needs at least two `choices` to pick from, each with `pros` and `cons`. "
                           "A step only they can take is `group: \"yours\"`, with `steps` or a `prompt`.")
     if item.get("blocking") not in (None, {"__delete__": True}):
-        # The work that waits on the answer now or soon, and when: a "Blocking" chip, sorted first (the owner, 20 November).
+        # The work that waits on the answer now or soon, and when: a "Blocking" chip, sorted first.
         if not (isinstance(item["blocking"], str) and item["blocking"].strip()):
             errors.append(f"{ref}: `blocking` says what work waits on the answer, and when, such as \"The hills step, "
                           "likely within a day\". Leave it out when nothing near waits.")
@@ -438,7 +441,7 @@ def lint_item(item, state=None):
         if not str(item.get("pick", "")).strip():
             warnings.append(f"{ref}: no `pick`: say which you recommend and why, in one line.")
         elif primaries == 1:
-            # A pick that opens with another choice than the Recommended one contradicts it (Lectern's CA287, 2 December:
+            # A pick that opens with another choice than the Recommended one contradicts it (one had
             # Recommended "Delete it", pick "Move it into its folder and keep it"). Only a whole label counts, and a label of
             # one or two words only as the pick's whole first clause: matching opening words, or the words a pick shares
             # with a label, refused eight right picks on this machine ("File it now" beside "Don't file it"; "Count it at 2"
@@ -457,14 +460,14 @@ def lint_item(item, state=None):
                 errors.append(f"{ref}: the `pick` names \"{others[0].get('label')}\", but \"{primary.get('label')}\" is marked "
                               "Recommended. Mark the choice you pick (`primary: true`), or reword the pick.")
     if status == "open" and state is not None:
-        # The page links question numbers (O9), but a context that is only "see G51" makes the reader jump.
+        # The page links question numbers, but a context that is only "see G51" makes the reader jump.
         words = re.sub(r"\s+", " ", re.sub(r"<[^>]*>", " ", str(item.get("context", "")))).strip()
         prefix = state.get("prefix", "")
         pattern = re.compile(rf"\b{re.escape(prefix)}(\d+)\b" if prefix else r"\b(?:q|question\s+|#)(\d+)\b", 0 if prefix else re.I)
         others = [m.group(0) for m in pattern.finditer(words) if m.group(0).lower() != str(ref).lower()]
         if words and len(words) < 160 and others:
             warnings.append(f"{ref}: its context is mostly a pointer to {others[0]}. Put what the reader needs to decide inside "
-                            f"this question (the owner, 2 October); the page links {others[0]}, but a link is a jump.")
+                            f"this question; the page links {others[0]}, but a link is a jump.")
     so = item.get("secondOpinion")
     if so and (not isinstance(so, dict) or so.get("choice") not in keys):
         errors.append(f"{ref}: `secondOpinion` must be {{choice: <a choice key>, label}}.")
@@ -505,7 +508,7 @@ def lint_item(item, state=None):
                              "Put links and formatting in `context` or `details`, which take HTML."))
     for where, text in item_texts(item, ref):
         # A [label](https://…) link shows as a link only in a step's text and `needs`, and only on a page new enough to
-        # draw it; anywhere else it shows raw, brackets and all (Server Queue SQ80, 2 December).
+        # draw it; anywhere else it shows raw, brackets and all.
         if where.split(".")[-1] in HTML_FIELDS or not text or not MD_LINK.search(outside_code(text)):
             continue
         if not (where.endswith(" step") or where.endswith(".needs")):
@@ -543,7 +546,7 @@ READ_IT = "Pass the text itself, or @FILE to read it from a file"
 
 def lone_path(text):
     """The text, when all of it is a file's path or name, or an @FILE nobody read: the page shows the path, not what the
-    file holds. God Game's status line showed one for a day, since `config --lede` stored @FILE as given (14 November)."""
+    file holds. One queue's status line showed one for a day, since `config --lede` stored @FILE as given."""
     plain = strip_tags(text) if isinstance(text, str) else ""
     if not plain or re.search(r"\s", plain):
         return ""
@@ -618,9 +621,9 @@ def lint_feed(entry):
     return errors, warnings
 
 
-# A merge handed to the owner in passing is a promise, not a step. On the Lectern queue (26 November), "then the front
-# page PR comes to you to merge" sat in an outcome, the status line and chat, and no `yours` step carried it; the owner:
-# "did you forget to utilize the owner queue for this?" Only a `yours` step shows up as theirs to do.
+# A merge handed to the owner in passing is a promise, not a step. "Then the PR comes to you to merge" once sat in an
+# outcome, the status line and chat, and no `yours` step carried it, until the owner asked why it wasn't on the queue.
+# Only a `yours` step shows up as theirs to do.
 HANDS_OVER = re.compile(r"\bmerg(?:e|es|ing)\b", re.I)   # "merged" is done: it hands nothing over
 NAMES_A_PR = re.compile(r"\bPRs?\b|\bpull requests?\b", re.I)   # "merge the two passes" hands nothing over
 PR_REF = re.compile(r"github\.com/[\w.-]+/([\w.-]+)/pull/(\d+)|\b([A-Za-z][\w.-]*)#(\d+)\b|\bPR\s*#?(\d+)\b", re.I)
@@ -679,7 +682,7 @@ def template_id():
 
 
 def template_notice(state):
-    """A queue gets template changes only when the session that owns it republishes it (the owner, 18 October)."""
+    """A queue gets template changes only when the session that owns it republishes it."""
     if not state.get("publishedTemplate") or state["publishedTemplate"] == template_id():
         return ""
     try:
@@ -856,11 +859,11 @@ def out_time(folder):
 
 def unsent_asks(state, listed, root=None):
     """Questions asked on this machine whose batch never reached the page: an `ask` folder under out/ set items/<id>,
-    and the newest listing has no items/<id>. On Block4Block's marketing queue MK43's batch was printed and never
-    sent, and nothing said so for two days (the owner, 2 December: "I feel we are missing things for me to review").
+    and the newest listing has no items/<id>. One question's batch was printed and never sent, and nothing said so for
+    two days, until the owner noticed things missing.
     `listed` is the set of item ids in the listing, saved in `root`. A ref acknowledged with `ack-unsent` is left out,
-    and so is an ask made after the listing was saved, which it can't hold yet (roc-ui's 420, asked half an hour after
-    the listing take-in read, 3 December)."""
+    and so is an ask made after the listing was saved, which it can't hold yet (one was asked half an hour after the
+    listing take-in read)."""
     acked = {str(r).lower() for r in state.get("unsentAcked") or []}
     saved = [f.stat().st_mtime for f in (Path(root) / "items").glob("*.json")] if root else []
     listed_at = (parse_time(listing_meta(root).get("listedAt")) if root else None) or \
@@ -991,8 +994,8 @@ def next_ref(state):
 
 
 def reask_reply(state, a, doc_id, item, errors, warnings):
-    """A re-ask after a note opens with that note and Claude's reply to it, for whoever wrote it (the owner, roc-ui's
-    question 326: "answers to previous notes being hard to spot"). The page quotes the note from its writer's own answer,
+    """A re-ask after a note opens with that note and Claude's reply to it, for whoever wrote it (answers to
+    earlier notes were hard to spot). The page quotes the note from its writer's own answer,
     so nothing here can misquote it; the reply is tied to that answer's time, so a newer note hides it. Returns the
     item's new `reasked` map, or None to leave it as it is. On a queue whose published page can't show the reply yet,
     what would be refused only warns."""
@@ -1081,7 +1084,7 @@ def reask_reply(state, a, doc_id, item, errors, warnings):
 
 def edit_removes(state, doc_id, item):
     """An edit sends the file as the whole question: the store merges an update, so a field the file left out kept its
-    old value, and three rewritten God Game questions nearly kept a `source` they had dropped (20 November). Marks every
+    old value, and three rewritten questions nearly kept a `source` they had dropped. Marks every
     question field the file leaves out for deletion, and returns those the newest listing shows stored."""
     stored = {}
     seen = Path((state.get("listing") or {}).get("dir") or "/nonexistent") / "items" / f"{doc_id}.json"
@@ -1147,7 +1150,7 @@ def cmd_ask(a):
             item["reasked"] = marks
     if not new and not a.reask and "status" in item:
         # A plain edit merges the file's status as it is: "open" on a closed question puts it back with its old
-        # outcome, nobody having asked it again (xbahm's finding; the owner's O19).
+        # outcome, nobody having asked it again.
         warnings.append(f"{item.get('ref') or doc_id}: this edit (no --reask) sends status \"{item['status']}\" as it is: on a "
                         "closed question, \"open\" puts it back with its old outcome. To ask again, use --reask; to close or "
                         "schedule it, use close or wait; otherwise take status out of the file.")
@@ -1214,7 +1217,7 @@ def cmd_close(a):
 
 def reading_load(state, a, new, doc_id, item, errors, warnings):
     """How much a question asks its reader to read, and the habits that grew it: the median question doubled from
-    October to November, and the owner and a collaborator both found them too long (the owner, 20 November). Returns the
+    one month to the next, and the owner and a collaborator both found them too long. Returns the
     words it shows without a click."""
     ref = item.get("ref") or doc_id
     if item.get("details") is not None and not page_has(state, "details"):
@@ -1246,7 +1249,7 @@ def reading_load(state, a, new, doc_id, item, errors, warnings):
 
 def left_to_take_in(state, a, doc_id, verb):
     """An answered question is closed by take-in, all of them at once: closed one at a time by hand, one was left open
-    with its answer unread three times on roc-ui's queue (30 and 31 October, 15 November; the owner, O30). Scheduled,
+    with its answer unread three times on one queue. Scheduled,
     take-in skips it, so its answer would never be read. Refuses, or returns a note when there's no listing to check."""
     seen = unread_in_listing(state)
     if not seen:
@@ -1261,7 +1264,7 @@ def left_to_take_in(state, a, doc_id, verb):
 
 def lede_arg(state, a, changed):
     """The status line says what's open, so a command that changes it comes with the new line, --lede, or --lede-holds
-    (the owner, O29: on every queue). The God Game line fell behind twice, each time after an ask that left it alone."""
+    on every queue. One queue's line fell behind twice, each time after an ask that left it alone."""
     lede = text_arg(a.lede, "--lede")
     if lede is None:
         if changed and not a.lede_holds:
@@ -1328,7 +1331,7 @@ def cmd_fyi(a):
 
 def last_report(state):
     """The newest thing written here that tells the owner something, as (when, what): a For information entry, a question
-    asked (not an edit to one), or an outcome. What was done about an answer goes in its outcome (the owner, O14), so
+    asked (not an edit to one), or an outcome. What was done about an answer goes in its outcome, so
     an `fyi` alone would ask for it twice. The status line isn't one: the next line replaces it, and the news with it."""
     for d in sorted((cache_root() / state["slug"] / "out").glob("*-*"), reverse=True):
         when, label = out_time(d), d.name.split("-", 1)[1]
@@ -1421,7 +1424,7 @@ def incomplete_listing(root):
 
 
 def check_listing(root):
-    """Stops on a listing with a page missing: answers on the pages not saved would read as never given (roc-ui's queue
+    """Stops on a listing with a page missing: answers on the pages not saved would read as never given (the largest queue
     holds about 480 questions, and today's listing tool gives 100 a page; the review, 22 December 2026)."""
     left = incomplete_listing(root)
     if left:
@@ -1477,7 +1480,7 @@ def read_versions(root, collection):
 
 
 def read_items(root):
-    """The questions under a listing. A ref the store holds as a number (roc-ui's 430-436, 7 December) reads as the
+    """The questions under a listing. A ref the store holds as a number (seven went out that way) reads as the
     text `ask` writes, so joining, sorting and matching refs doesn't fail on it."""
     items = read_dir(root, "items")
     for item in items.values():
@@ -1495,8 +1498,8 @@ def answer_uids(root):
 
 def asked_at(item):
     """A question's askedAt as the page reads it: one ahead of the clock is a wrong stamp (written by hand, or local
-    time marked Z) and counts as unset, so answers typed now aren't taken for an earlier round (the B4B collaborator,
-    3 December 2026: "can't select a choice")."""
+    time marked Z) and counts as unset, so answers typed now aren't taken for an earlier round (a collaborator
+    couldn't select a choice)."""
     a = str(item.get("askedAt") or "")
     t = parse_time(a) if a else None
     return "" if t is not None and t > now() + dt.timedelta(minutes=2) else a
@@ -1510,11 +1513,11 @@ def future_asked(items):
 def take_in_plan(root, items, people, uids, owner, unsubmitted=()):
     """What take-in does with each finished answer in a listing, as (uid, item id, answer, what): "free" (Anything
     else), "again" (saved after its question was taken in), "input" (on a question someone else decides: it stays
-    open) or "take" (closed). close asks it too, so the two never disagree on what take-in would close (the owner, O30)."""
+    open) or "take" (closed). close asks it too, so the two never disagree on what take-in would close."""
     for uid in uids:
         for item_id, ans in sorted(read_dir(root, f"people/{uid}/answers").items()):
             if not finished(uid, ans, owner, people, unsubmitted):
-                continue   # still being written: Submit is their "done" (O26)
+                continue   # still being written: Submit is their "done"
             if item_id == FREE_ID:
                 yield uid, item_id, ans, "free"
                 continue
@@ -1569,16 +1572,15 @@ def listing_time(root):
 
 def after_taken(item, at):
     """An answer saved after its question was taken in. The page locks a closed question, but a save already on its way
-    lands after take-in: on the God Game queue, G124's note, edited 1.1 s after it, was never listed (14 November)."""
+    lands after take-in: one note, edited 1.1 s after it, was never listed."""
     taken = parse_time(real_time(item.get("takenAt")))
     return item.get("status") == "done" and bool(taken) and (parse_time(at) or taken) > taken
 
 
 def finished(uid, ans, owner, people, anyway=()):
     """An answer is its writer's to finish until they press Submit: it counts only if it was saved before their last
-    Submit (the owner, O26: reading earlier is reading before they've fleshed it out). The owner's own answers too: on
-    roc-ui's queue (20 November) a session took in five the owner had saved but not submitted, and the owner said "as a
-    rule, you should wait for Submit". `anyway` lists people whose unsubmitted answers the owner asked to have taken in."""
+    Submit: reading earlier is reading before they've fleshed it out. The owner's own answers too: a session took in
+    five the owner had saved but not submitted. `anyway` lists people whose unsubmitted answers the owner asked to have taken in."""
     if uid in anyway:
         return True
     sub, at = real_time((people.get(uid) or {}).get("submittedAt")), real_time(ans.get("at"))
@@ -1731,7 +1733,7 @@ def cmd_answers(a):
                   ("\n    note, their words: " + quoted(note, 1500, root / "people" / uid / "answers" / f"{item_id}.json") if note else ""))
         if writing:
             print(f"- Still writing, saved since their last Submit, so not shown or taken in: {', '.join(writing)}. " +
-                  ("The owner presses Submit when they're done (20 November: \"as a rule, you should wait for Submit\"), even when "
+                  ("The owner presses Submit when they're done, and their answers wait for it even when "
                    "they've told you to check the queue: say in one line that these wait for their Submit, and add --unsubmitted "
                    + uid + " only if they ask for that."
                    if uid == owner else "They press Submit when they're done; if the owner asks, add --unsubmitted " + uid + "."))
@@ -1739,7 +1741,7 @@ def cmd_answers(a):
 
 
 # The statuses the page knows. Any other (a hand-written "closed", a typo) showed the question as open, its answers
-# still on it, though Claude had taken them in (a shared queue, 5 November: three questions "lingering").
+# still on it, though Claude had taken them in (three questions "lingering" on a shared queue).
 STATUSES = ("open", "waiting", "done")
 
 
@@ -1768,13 +1770,13 @@ def cmd_take_in(a):
         die(f"No people/ records under {root}: {list_how(root, '`people`')} first. Without them no Submit is seen, "
             "and every answer looks unfinished.")
     # A collection with nothing in it leaves no folder, so a missing receipts/ is either "not listed" or "none yet":
-    # each receipt then needs a pin, =new for none. Unpinned, a receipt that existed refused the whole batch (God Game, 14 November).
+    # each receipt then needs a pin, =new for none. Unpinned, a receipt that existed refused the whole batch.
     receipts_listed = (root / "receipts").is_dir()
     free_versions = dict(pair.partition("=")[::2] for pair in a.free or [])
     plans = {id_for(state, ref): text.strip() for ref, text in (pair.partition("=")[::2] for pair in a.outcome or [])}
     # The store takes a write to an existing record only pinned to its version; the listing prints the versions.
     # A receipt is named receipts/<uid>: a bare uid also matches people/<uid> in the listing, whose version is
-    # another (God Game, 15 November). A bare uid still reads as its receipt.
+    # another. A bare uid still reads as its receipt.
     def pin_key(k):
         coll, _, rest = k.rpartition("/")
         if coll and not (coll == "receipts" and rest.startswith("u_")):
@@ -1800,7 +1802,7 @@ def cmd_take_in(a):
             lint_path(f"{item_id} {flag}", text, errors)
     if not report(errors, owed_steps(state, [(f"{i} --outcome", t) for i, t in plans.items()]), checklist=False):
         die("Nothing written.")
-    marks = {}   # item id -> its `read` map: input answers on a question someone else decides, marked read (O16)
+    marks = {}   # item id -> its `read` map: input answers on a question someone else decides, marked read
     for uid, item_id, ans, what in take_in_plan(root, items, people, uids, owner, a.unsubmitted or ()):
         if what == "free":
             note = str(ans.get("note", "")).strip()
@@ -1874,7 +1876,7 @@ def cmd_take_in(a):
         out.add("set", "receipts", uid, {"readAt": stamp(read_at)}, None if pin == "new" else pin)
         read.append(who(uid).lower())
     # No For information line: answered questions show under Done, and the receipt tells each sender
-    # "Claude took in your answers on <time>" (the owner, O14 and O15).
+    # "Claude took in your answers on <time>".
     print(f"Closes {len(refs)} answered question{'s' * (len(refs) != 1)}" + (f" ({', '.join(refs)})" if refs else "") +
           (f", receipts for {', '.join(read)}" if read else "") + (f", {len(kept)} Anything else saved and cleared" if kept else "") + ".")
     if again:
