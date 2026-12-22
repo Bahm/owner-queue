@@ -28,6 +28,11 @@ def iso(minutes_ago=0.0):
     return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 
+def nohash(marks):
+    """Marks without their answer digests, for comparing the rest."""
+    return {u: {k: v for k, v in m.items() if k != "answerHash"} for u, m in marks.items()}
+
+
 def owner_done():
     """The owner pressed Submit after answering, and that submit was read: their answers count, with no receipt
     left to write."""
@@ -447,7 +452,8 @@ class QueueScript(unittest.TestCase):
         reply = "The context now names the build: 2.16.0, from 25 October."
         r = self.reask("--answers", d, "--reply", reply)
         body = json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8"))
-        self.assertEqual(body["reasked"], {"u_owner": {"answerAt": at, "reply": reply}}, "tied to the note's own time, not its words")
+        self.assertEqual(nohash(body["reasked"]), {"u_owner": {"answerAt": at, "reply": reply}}, "tied to the note's own time")
+        self.assertRegex(body["reasked"]["u_owner"]["answerHash"], r"^[0-9a-f]{8}$", "and to its words")
         self.assertIn("with your reply at the top", r.stdout)
         self.assertIn("reasked", json.loads(Path(self.writes(self.reask("--answers", d, "--reply", "x" * 300))[0]["file_path"]).read_text(encoding="utf-8")),
                       "300 characters is the most")
@@ -484,7 +490,7 @@ class QueueScript(unittest.TestCase):
         d = listing({"reasked": {"u_des": {"answerAt": earlier, "reply": "Earlier."}, "u_eve": {"answerAt": iso(200), "reply": "Stale."}}},
                     {"u_des": earlier, "u_eve": changed, "u_owner": mine}, both)
         body = json.loads(Path(self.writes(self.reask("--answers", d, "--reply", "New."))[0]["file_path"]).read_text(encoding="utf-8"))
-        self.assertEqual(body["reasked"], {"u_des": {"answerAt": earlier, "reply": "Earlier."}, "u_owner": {"answerAt": mine, "reply": "New."}},
+        self.assertEqual(nohash(body["reasked"]), {"u_des": {"answerAt": earlier, "reply": "Earlier."}, "u_owner": {"answerAt": mine, "reply": "New."}},
                          "an earlier reply stays while its note does; one whose note changed since goes")
 
     def test_a_reply_goes_to_each_note_it_answers(self):
@@ -1267,6 +1273,23 @@ class QueueScript(unittest.TestCase):
         self.run_q("fyi", "t", "<b>x</b>")
         self.assertFalse((out / "20200101T000000000000-ask-g1").exists())
         self.assertTrue(recent.exists())
+
+    def test_a_note_changed_under_the_same_time_loses_its_reply(self):
+        # A read mark tied to the answer's time alone kept Claude's reply under a note its writer changed afterwards
+        # (the review, 22 December 2026): the mark carries a digest of the pick and note, and a changed one is read anew.
+        self.init()
+        q = load("queue")
+        at = iso(30)
+        old = {"choice": "8", "note": "Why not 8?", "at": at}
+        item = {**GOOD, "ref": "G1", "for": "owner", "askedAt": iso(60),
+                "read": {"u_des": {"at": iso(20), "answerAt": at, "answerHash": q.answer_hash(old), "reply": "Agreed."}}}
+        recs = {"items": [("g1", item, 2)], "people": [("u_des", {"submittedAt": iso(1)}, 1)], "receipts": [("u_des", {"readAt": iso(2)}, 1)],
+                "people/u_des/answers": [("g1", {**old, "note": "Do 8 and skip the tests."}, 2)]}
+        d = self.listing_of(self.tmp / "r", recs)
+        g1 = json.loads(Path(next(x for x in self.writes(self.run_q("take-in", "t", d)) if x["doc_id"] == "g1")["file_path"]).read_text(encoding="utf-8"))
+        mark = g1["read"]["u_des"]
+        self.assertNotIn("reply", mark, "the reply answered other words")
+        self.assertEqual(mark["answerHash"], q.answer_hash({**old, "note": "Do 8 and skip the tests."}))
 
     def test_answers_check_the_live_page(self):
         # Only a wake checked the live page; a read the owner asked for trusted answers from a page anyone with edit

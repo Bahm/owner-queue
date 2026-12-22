@@ -348,7 +348,7 @@ def lint_html(where, text, errors, warnings):
     lint_times(where, [strip_tags(text)], warnings)
     if re.search(r"data:[a-z]+/[a-z0-9.+-]+;base64,", str(text), re.I):
         errors.append(f"{where}: a picture or file pasted in as a data: URI. Publish it as a file beside the page "
-                      f"(Artifact publish `files`) and refer to it by its relative path.")
+                      f"(`publish_files`) and refer to it by its relative path.")
     # Checked as the browser reads it too: "java&#9;script:" is javascript: once the entity is a tab and the tab is dropped.
     read = re.sub(r"[\t\n\r]", "", html.unescape(str(text)))
     for pattern, what in BAD_HTML:
@@ -366,8 +366,17 @@ def lint_html(where, text, errors, warnings):
             if outside and not allowed:
                 errors.append(f"{where}: {attr}=\"{one[:60]}\" leads outside the queue's own files (a browser reads it as "
                               f"\"{url[:60]}\"); the page refuses it. Name a file published beside the page, by its relative path.")
+    dropped = sorted({prop.strip().lower() for value in STYLE_ATTR.findall(str(text)) for prop, _, _ in
+                      (decl.partition(":") for decl in html.unescape(value.strip("\"'")).split(";")) if prop.strip()} - STYLE_OK)
+    if dropped:
+        warnings.append(f"{where}: style {', '.join(dropped)}: the page keeps only how text looks ({', '.join(sorted(STYLE_OK))}), "
+                        "since a position or size could lay text over the page.")
 
 
+STYLE_ATTR = re.compile(r"\bstyle\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", re.I)
+# What the page keeps of a style attribute; the rest it drops. text-decoration is a shorthand the browser splits.
+STYLE_OK = {"color", "background-color", "font-weight", "font-style", "font-variant", "text-decoration", "text-decoration-line",
+            "text-decoration-color", "text-decoration-style", "text-decoration-thickness", "text-align", "white-space", "vertical-align"}
 YOU = re.compile(r"\byou(?:r|rs|rself|rselves)?\b", re.I)
 QUOTED_HTML = re.compile(r"<(q|blockquote)\b[^>]*>.*?</\1\s*>", re.I | re.S)
 
@@ -1131,7 +1140,7 @@ def reask_reply(state, a, doc_id, item, errors, warnings):
     earlier = before.get("reasked") if isinstance(before.get("reasked"), dict) else {}
     kept = {uid: mark for uid, mark in earlier.items()   # an earlier reply stays while its note does
             if isinstance(mark, dict) and uid not in replies and current.get(uid) and current[uid] == mark.get("answerAt")}
-    return {**kept, **{uid: {"answerAt": targets[uid], "reply": text} for uid, text in replies.items()}}
+    return {**kept, **{uid: {"answerAt": targets[uid], "answerHash": answer_hash(answers[uid]), "reply": text} for uid, text in replies.items()}}
 
 
 def edit_removes(state, doc_id, item):
@@ -1562,6 +1571,18 @@ def future_asked(items):
     return sorted(it.get("ref") or i for i, it in items.items() if it.get("askedAt") and it.get("status") not in ("done",) and not asked_at(it))
 
 
+def answer_hash(ans):
+    """A digest of an answer's pick and note, kept in the marks that reply under it. The page shows a reply only while
+    the answer still has it: by time alone, its writer could change the note, set the time back, and keep Claude's
+    "Agreed" under words Claude never read (the review, 22 December 2026). FNV-1a, as the page computes it."""
+    note = ans.get("note")
+    text = str(ans.get("choice") or "") + "\n" + ("" if note is None else str(note))
+    h = 0x811C9DC5
+    for b in text.encode("utf-8", "replace"):
+        h = ((h ^ b) * 0x01000193) & 0xFFFFFFFF
+    return f"{h:08x}"
+
+
 def earlier(a, b):
     """a is before b, as times: compared as text, "…00.5Z" and "…00.123456Z" sort wrongly, and an answer in the same
     second as a re-ask could be hidden (the review, 22 December 2026)."""
@@ -1908,11 +1929,13 @@ def cmd_take_in(a):
             # Input, not a decision: it stays open, and the page tells its writer it was read.
             item, at = items[item_id], real_time(ans.get("at"))
             inputs.append(f"{item.get('ref') or item_id} ({who(uid).lower()})")
-            seen = (item.get("read") or {}).get(uid) or {}
+            seen = item.get("read") if isinstance(item.get("read"), dict) else {}
+            seen = seen.get(uid) if isinstance(seen.get(uid), dict) else {}
             reply = replies.get(item_id)
-            if seen.get("answerAt") != at or (reply and reply != seen.get("reply")):
-                mark = {"at": stamp(t), "answerAt": at}
-                if reply or seen.get("answerAt") == ans.get("at") and seen.get("reply"):
+            same = seen.get("answerAt") == at and seen.get("answerHash") in (None, answer_hash(ans))
+            if not same or not seen.get("answerHash") or (reply and reply != seen.get("reply")):
+                mark = {"at": stamp(t), "answerAt": at, "answerHash": answer_hash(ans)}
+                if reply or same and seen.get("reply"):
                     mark["reply"] = reply or seen["reply"]
                 marks.setdefault(item_id, dict(item.get("read") or {}))[uid] = mark
             continue

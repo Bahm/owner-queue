@@ -8,7 +8,7 @@
 :root {
   --bg: #f6f7f4; --surface: #ffffff; --ink: #1d2320; --muted: #5d6762; --line: #d9ddd7;
   --accent: #2f6b4f; --accent-ink: #ffffff; --accent-soft: #e3efe8;
-  --rec: #8a5a12; --rec-soft: #f6ecd9; --rec-line: #d4a32c; --warn: #a1470b; --warn-soft: #f7e8da; --quiet: #7b8881;
+  --rec: #8a5a12; --rec-soft: #f6ecd9; --rec-line: #d4a32c; --warn: #a1470b; --warn-soft: #f7e8da; --quiet: #5f6b65;
   --green: var(--accent); --green-soft: var(--accent-soft);  /* resolved here: a card that turns --accent yellow keeps green for pros */
   --font-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -16,11 +16,11 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #141816; --surface: #1b201d; --ink: #e4e9e5; --muted: #9aa59f; --line: #2e3631;
   --accent: #7cc39c; --accent-ink: #0b1912; --accent-soft: #1f3128;
-  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #6e7c75; color-scheme: dark } }
+  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #8f9b95; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #141816; --surface: #1b201d; --ink: #e4e9e5; --muted: #9aa59f; --line: #2e3631;
   --accent: #7cc39c; --accent-ink: #0b1912; --accent-soft: #1f3128;
-  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #6e7c75; color-scheme: dark }
+  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #8f9b95; color-scheme: dark }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }   /* a class's display never shows what the page hid */
 body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-body); }
@@ -117,7 +117,8 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); tex
 .opts { display: grid; gap: .4rem; }
 .opt { display: grid; gap: .25rem; text-align: left; width: 100%; padding: .55rem .7rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: .88rem; cursor: pointer; }
 .opts:not([aria-readonly="true"]) .opt:hover { border-color: var(--accent); }
-.opts[aria-readonly="true"] .opt { cursor: default; opacity: .55; }
+.opts[aria-readonly="true"] .opt { cursor: default; }
+.opts[aria-readonly="true"] .opt:not([aria-checked="true"]) { border-style: dashed; }
 .opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
 .opt-label { font-weight: 600; }
 .badge { display: inline-block; font-size: .66rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 4px; padding: 0 .35rem; margin-left: .4rem; vertical-align: .1rem; color: var(--rec); background: var(--rec-soft); }
@@ -139,6 +140,7 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); tex
 textarea { width: 100%; min-height: 2.8rem; resize: vertical; font: inherit; font-size: .92rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .45rem .6rem; field-sizing: content; max-height: 24rem; }
 textarea.has-text { border-color: var(--accent); }
 .saved { font-size: .76rem; color: var(--muted); }
+.saved.is-error { color: var(--warn); font-weight: 600; }
 .saved:empty { display: none; }
 .others, .history { display: grid; gap: .2rem; font-size: .86rem; }
 .answer-line { display: flex; flex-wrap: wrap; gap: .15rem .6rem; align-items: baseline; }
@@ -184,7 +186,7 @@ button.fold[aria-expanded="false"]::before { transform: rotate(-90deg); }
 .folds button.link { font-size: .8rem; }
 @media (max-width: 34rem) { .folded { padding-left: 0; } }
 details.done .list { margin-top: .7rem; }
-details.done .item { opacity: .85; }
+details.done .item { background: var(--bg); }
 .placeholder { border: 1px dashed var(--line); border-radius: 8px; padding: 1.3rem 1.1rem; color: var(--muted); display: grid; gap: .3rem; }
 .placeholder strong { color: var(--ink); }
 .footer { font-size: .84rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: .8rem; display: grid; gap: .35rem; }
@@ -198,7 +200,12 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
 #free-section.is-stuck .section-head { border-bottom: 0; padding-bottom: 0; }
 #free-section.is-stuck .item { padding: .5rem .6rem; }
 #free-section.is-stuck textarea { max-height: min(30vh, 12rem); }
-@media (max-height: 32rem) { #free-section { position: static; } }
+/* On a short screen the two sticky bars left too little for the questions: on a 640-pixel phone they took 250 to 365
+   pixels (the review, 22 December 2026). There Anything else stays at the end of the page, and the count in words
+   goes, the bar showing it already. */
+@media (max-height: 46rem) { #free-section { position: static; } .plabel { display: none; } }
+/* Buttons a finger can hit: "Clear my answer" and its kind were 20 pixels tall on a phone. */
+@media (pointer: coarse) { button.link { min-height: 2.25rem; padding-inline: .35rem; } button.fold { width: 2.25rem; height: 2.25rem; } }
 @media (prefers-reduced-motion: reduce) { .fill, .item.flash, .feed li.flash, button.fold::before { transition: none; } }
 </style>
 
@@ -318,6 +325,7 @@ function withLinks(target, text) {
 // Claude's HTML (question context, the status line, For information, panels) passes an allowlist: no scripts,
 // no event handlers, no frames, no forms, links and pictures only from safe addresses.
 const TAGS = new Set("a abbr time b blockquote br caption code dd del details div dl dt em figcaption figure h3 h4 h5 hr i img kbd li mark ol p pre q s small span strong sub summary sup table tbody td tfoot th thead tr u ul button svg g defs title desc polygon polyline line rect circle ellipse path text tspan marker".split(" "));
+const STYLE_OK = new Set("color background-color font-weight font-style font-variant text-decoration-line text-decoration-color text-decoration-style text-decoration-thickness text-align white-space vertical-align".split(" "));
 const DROP = new Set("script style iframe frame frameset object embed form input textarea select option template link meta base noscript foreignobject animate set audio video source track canvas dialog".split(" "));
 const ATTRS = new Set("href title datetime alt src width height colspan rowspan scope start class role aria-label aria-hidden lang dir viewbox xmlns fill stroke stroke-width stroke-linejoin stroke-linecap stroke-dasharray opacity fill-opacity stroke-opacity points x y x1 y1 x2 y2 cx cy r rx ry d transform font-size font-weight text-anchor dominant-baseline marker-end marker-start refx refy markerwidth markerheight orient preserveaspectratio style type data-save data-save-zip data-save-join data-files data-play open".split(" "));
 // A URL as the browser reads it: tabs and line breaks dropped anywhere, spaces and control characters dropped at either
@@ -345,7 +353,10 @@ function cleanNode(node) {
       if (!ATTRS.has(name) || name.startsWith("on")) { child.removeAttribute(attr.name); continue; }
       if (name === "href") { const u = safeUrl(attr.value, false); if (u === null) child.removeAttribute(attr.name); else child.setAttribute("href", u); }
       if (name === "src") { const u = safeUrl(attr.value, true); if (u === null) child.removeAttribute(attr.name); }
-      if (name === "style" && /url\s*\(|expression\s*\(|@import/i.test(attr.value)) child.removeAttribute(attr.name);
+      if (name === "style") {   // only properties that change how text looks: a position or size could lay a fake "Needs you: 0" over the page (the review, 22 December 2026)
+        const keep = [...child.style].filter((prop) => STYLE_OK.has(prop)).map((prop) => prop + ": " + child.style.getPropertyValue(prop));
+        if (keep.length && !/url\s*\(|expression\s*\(|@import|image-set|var\s*\(/i.test(keep.join(";"))) child.setAttribute("style", keep.join("; ")); else child.removeAttribute("style");
+      }
       if (name === "type" && tag === "button") child.setAttribute("type", "button");
     }
     if (tag === "a" && child.getAttribute("href")) {
@@ -402,7 +413,7 @@ function said(text, key, quote) {
   span.textContent = open ? q(full) : q(cut.trimEnd() + " …");
   const b = el("button", "link", open ? "Show less" : "Show all (" + lines.toLocaleString() + (lines === 1 ? " line, " + full.length.toLocaleString() + " characters)" : " lines)"));
   b.type = "button"; b.setAttribute("aria-expanded", String(open));
-  b.addEventListener("click", () => { if (open) shownInFull.delete(key); else shownInFull.add(key); render(); });
+  b.addEventListener("click", () => { if (open) shownInFull.delete(key); else shownInFull.add(key); epoch++; render(); });
   span.append(b);
   return span;
 }
@@ -430,7 +441,15 @@ function paintFeedFold() {
 function closedAt(item) { return item.takenAt || (Number(item.order) > 1e9 ? new Date(Number(item.order) * 1000).toISOString() : ""); }
 // A collaborator's answer to a question someone else decides stays open as input; take-in marks it read, with an
 // optional reply. The mark holds only while the answer is the one that was read.
-function readMark(item, uid, a) { const r = isObj(item.read) && isObj(item.read[uid]) ? item.read[uid] : null; return r && a && String(r.answerAt) === String(a.at) ? r : null; }
+// A mark names the answer it read by its time and, since 2.34.0, a digest of its pick and note: its writer can set the
+// time back after changing the note, and the reply stayed under the new note (the review, 22 December 2026).
+function answerHash(a) {
+  const bytes = new TextEncoder().encode(String((a && a.choice) || "") + "\n" + String(a && a.note != null ? a.note : ""));
+  let h = 0x811c9dc5; for (const b of bytes) h = Math.imul(h ^ b, 0x01000193) >>> 0;
+  return h.toString(16).padStart(8, "0");
+}
+function marksAnswer(r, a) { return Boolean(r && a) && String(r.answerAt) === String(a.at) && (!r.answerHash || r.answerHash === answerHash(a)); }
+function readMark(item, uid, a) { const r = isObj(item.read) && isObj(item.read[uid]) ? item.read[uid] : null; return marksAnswer(r, a) ? r : null; }
 function readLines(target, r, decider, mine) {
   const line = el("p", "", (mine ? "Claude read your note on " : "Read on ") + when(r.at) + (decider ? "; " + decider + " decides this one." : "."));
   target.append(line);
@@ -442,17 +461,23 @@ function replyLine(text, key) { const p = el("p", "reply"); p.append(el("span", 
 // Claude, and the reply holds only while that answer is still the one it answers: a newer note hides it.
 function reaskMark(item, uid, a) {
   const r = isObj(item.reasked) && isObj(item.reasked[uid]) ? item.reasked[uid] : null;
-  return r && r.reply && a && String(a.note || "").trim() && String(r.answerAt) === String(a.at) && !isCurrent(item, a) ? r : null;
+  return r && r.reply && a && String(a.note || "").trim() && marksAnswer(r, a) && !isCurrent(item, a) ? r : null;
+}
+// A pick is shown by the question's own label for it: the label stored with an answer is whatever its writer put there.
+function pickText(item, a) {
+  if (!a || !a.choice) return "";
+  const c = arr(item && item.choices).find((x) => x.key === a.choice);
+  return c ? String(c.label || c.key) : String(a.choiceLabel || a.choice) + " (not one of this question's choices now)";
 }
 function clip(text, n) { return text.length > n ? text.slice(0, n - 1) + "…" : text; }
 function foldSummary(id, item) {
   if (item.status === "done") {
-    const said = currentAnswers(item, id).map(([uid, a]) => (uid === me ? "Your answer" : labelFor(uid)) + ": " + [a.choiceLabel || a.choice, String(a.note || "").trim() ? "“" + clip(String(a.note).trim(), 80) + "”" : ""].filter(Boolean).join(" "));
+    const said = currentAnswers(item, id).map(([uid, a]) => (uid === me ? "Your answer" : labelFor(uid)) + ": " + [pickText(item, a), String(a.note || "").trim() ? "“" + clip(String(a.note).trim(), 80) + "”" : ""].filter(Boolean).join(" "));
     return [...said, item.outcome ? "Outcome: " + item.outcome : ""].filter(Boolean).join(" · ") || "Done.";
   }
   if (item.status === "waiting") return "Scheduled" + (item.due ? " for " + item.due : "") + ".";
   const mine = myAnswer(id), cur = mine && isCurrent(item, mine) ? mine : null;
-  const choice = cur && cur.choice ? (arr(item.choices).find((c) => c.key === cur.choice) || {}).label || cur.choiceLabel || cur.choice : "";
+  const choice = pickText(item, cur);
   const note = cur && String(cur.note || "").trim();
   if (choice || note) return "Your answer: " + [choice, note ? "“" + clip(note, 80) + "”" : ""].filter(Boolean).join(" ");
   const others = currentAnswers(item, id).filter(([uid]) => uid !== me);
@@ -660,11 +685,22 @@ function followResizes(scroll) {
 const FUTURE_SKEW_MS = 2 * 60000;
 function askedAtOf(item) { const a = item && item.askedAt ? String(item.askedAt) : ""; return a && msOf(a) > Date.now() + FUTURE_SKEW_MS ? "" : a; }
 function futureAsked() { return [...items].filter(([, it]) => it && it.askedAt && sectionOf(it) === "open" && !askedAtOf(it)).map(([id, it]) => it.ref || id); }
-function isCurrent(item, answer) { const asked = askedAtOf(item); return Boolean(answer) && (!asked || String(answer.at || "") >= asked); }
+// Compared as times: as text, "…:00.400Z" sorts before "…:00Z", so an answer in the second of a re-ask looked old.
+// A stamp more than ten minutes ahead counts as no time at all, as in queue.py: written so, an answer stayed current
+// through every re-ask (the review, 22 December 2026).
+const AHEAD_MS = 10 * 60000;
+function isFuture(a) { const t = msOf(a && a.at); return Number.isFinite(t) && t > Date.now() + AHEAD_MS; }
+function isCurrent(item, answer) { const asked = askedAtOf(item); return Boolean(answer) && !isFuture(answer) && (!asked || msOf(answer.at) >= msOf(asked)); }
+// A device whose clock runs behind stamped a pick before the question was asked again, so it saved and showed as an
+// earlier round, unselected (the review, 22 December 2026). An answer is stamped no earlier than its question.
+function answerStamp(id) {
+  const asked = msOf(askedAtOf(items.get(id))), t = Date.now();
+  return new Date(Number.isFinite(asked) && asked >= t ? asked + 1 : t).toISOString();
+}
 // An answer is a pick, a note, or both: a note alone answers a question with choices too.
 function hasContent(item, a) { return Boolean(a && (a.choice || String(a.note || "").trim())); }
 function answerOf(uid, id) { return (answers.get(uid) || new Map()).get(id) || null; }
-function myAnswer(id) { const d = drafts.get(id); const s = me ? answerOf(me, id) : null; if (d && (!s || String(d.at) > String(s.at || ""))) return d; return s; }
+function myAnswer(id) { const d = drafts.get(id); const s = me ? answerOf(me, id) : null; if (d && (!s || !(msOf(s.at) >= msOf(d.at)))) return d; return s; }
 function currentAnswers(item, id) {
   const out = [];
   for (const [uid, map] of answers) { const a = map.get(id); if (a && isCurrent(item, a) && hasContent(item, a)) out.push([uid, a]); }
@@ -691,12 +727,13 @@ function isDecision(item) { return arr(item.choices).length >= 2 && item.group !
 function blocks(item) { return typeof item.blocking === "string" && item.blocking.trim() !== "" && sectionOf(item) === "open"; }
 function sorted() { return [...items.entries()].sort(([, a], [, b]) => (blocks(b) - blocks(a)) || (!!a.lowPriority - !!b.lowPriority) || (a.priority ?? Infinity) - (b.priority ?? Infinity) || (a.order ?? 999) - (b.order ?? 999) || String(a.ref || "").localeCompare(String(b.ref || ""), undefined, { numeric: true })); }
 
+const answersIn = new Set();   // people whose answers have arrived at least once
 function subscribeAnswers(uid) {
   if (!db || !uid || answerSubs.has(uid)) return;
   answers.set(uid, answers.get(uid) || new Map());
   const off = db.collection("people/" + uid + "/answers").onSnapshot((snap) => {
     const map = new Map(); for (const d of snap.docs) map.set(d.id, d.data());
-    answers.set(uid, map);
+    answers.set(uid, map); answersIn.add(uid);
     if (uid === me) reconcileDrafts(map);
     render(); refreshNames();
   }, () => {});
@@ -707,11 +744,13 @@ function draftKey(id) { return "oq:draft:" + id; }
 function dropDraft(id, body) { if (!body || drafts.get(id) === body) { drafts.delete(id); store(draftKey(id)); } }
 // Drafts left by an earlier visit (a reload, a republish): save the ones the store doesn't have yet, once.
 function reconcileDrafts(map) {
+  if (!loaded.items || !me || !map) return;   // whether a question has closed is known only once the questions are in
   for (const [id, d] of [...drafts]) {
     if (pending.has(id) || saving.has(id)) continue;
     const s = map.get(id);
     const empty = !d.choice && !String(d.note || "").trim();
-    if ((s && String(s.at || "") >= String(d.at)) || (!s && empty)) dropDraft(id);
+    // Not into a question that closed meanwhile: a save there reads as an answer given after it was taken in.
+    if ((s && msOf(s.at) >= msOf(d.at)) || (!s && empty) || (items.has(id) && sectionOf(items.get(id)) === "done")) dropDraft(id);
     else saveMine(id, d, true);
   }
 }
@@ -756,24 +795,35 @@ async function saveNow(id, body, fromDraft) {
     else await queueWrite(() => db.doc("people/" + me + "/answers/" + id).set({ choice: body.choice || "", choiceLabel: body.choiceLabel || "", note: body.note || "", at: body.at }));
     dropDraft(id, body);      // saved: the store has it now, unless something newer was typed meanwhile
     if (!people.has(me) || !people.get(me).lastAnswerAt) await touchPerson();
-    const saved = $("saved-" + id); if (saved) saved.textContent = "Saved " + when(body.at);
+    const saved = $("saved-" + id); if (saved) { saved.textContent = "Saved " + when(body.at); saved.classList.remove("is-error"); }
+    retries.delete(id);
     setStatus(config.savedText || (fromDraft ? "Saved what you typed before the page reloaded." : "Saved."));
     return true;
-  } catch (error) { handleWriteError(error); return false; }
+  } catch (error) { handleWriteError(error); notSaved(id); return false; }
   finally { saving.delete(id); }
+}
+// A failed save showed "Saved" from the save before, with the only error at the top of the page, off screen on a phone,
+// and nothing tried again (the review, 22 December 2026). It says so under the box and tries again, waiting longer each time.
+const retries = new Map();   // itemId -> failed saves in a row
+function notSaved(id) {
+  const box = $("saved-" + id);
+  if (box) { box.textContent = readOnly ? "Not saved: this view can't save answers. Copy all answers still has it." : "Not saved yet. It's kept in this browser and tried again shortly."; box.classList.add("is-error"); }
+  if (readOnly) return;
+  const n = (retries.get(id) || 0) + 1; retries.set(id, n);
+  setTimeout(() => { const d = drafts.get(id); if (d && !inflight.has(id) && !pending.has(id)) saveMine(id, d); }, Math.min(60000, 2000 * 2 ** (n - 1)));
 }
 function choose(id, choice) {
   const item = items.get(id); const cur = myAnswer(id); const note = noteValue(id, cur);
   const same = cur && isCurrent(item, cur) && cur.choice === choice.key;
   clearTimeout(pending.get(id)); pending.delete(id);
-  saveMine(id, { choice: same ? "" : choice.key, choiceLabel: same ? "" : choice.label, note, at: nowIso() });
+  saveMine(id, { choice: same ? "" : choice.key, choiceLabel: same ? "" : choice.label, note, at: answerStamp(id) });
 }
 function noteValue(id, cur) { const v = views.get(id); if (v && v.note) return v.note.value; return (cur && cur.note) || ""; }
 function noteChanged(id) {
   const v = views.get(id) || freeView; const item = items.get(id);
   v.note.classList.toggle("has-text", v.note.value.trim() !== "");
   const cur = myAnswer(id); const keep = cur && isCurrent(item, cur) ? cur : {};
-  const body = { choice: keep.choice || "", choiceLabel: keep.choiceLabel || "", note: v.note.value, at: nowIso() };
+  const body = { choice: keep.choice || "", choiceLabel: keep.choiceLabel || "", note: v.note.value, at: id === FREE_ID ? nowIso() : answerStamp(id) };
   drafts.set(id, body); store(draftKey(id), body);
   clearTimeout(pending.get(id));
   pending.set(id, setTimeout(() => { pending.delete(id); saveMine(id, body); }, 800));
@@ -789,6 +839,17 @@ async function flushPending() {
   return results.every(Boolean) && !unsaved().length;
 }
 
+// The box shows the stored note, except while someone types in it. A box with the cursor in it kept its old text, and the
+// next keystroke saved it over a change made on another device (the review, 22 December 2026): untouched since it was
+// focused, it takes the change; typed in, it says what changed elsewhere, since what's typed here will replace it.
+function syncNote(v, id, stored, answer) {
+  const typing = pending.has(id) || (document.activeElement === v.note && v.note.value !== v.focusBase);
+  if (!typing) { if (v.note.value !== stored) v.note.value = stored; v.focusBase = stored; v.elsewhere = ""; }
+  else if (document.activeElement === v.note && stored !== v.focusBase && answer && !drafts.has(id) && v.elsewhere !== answer.at) {
+    v.elsewhere = answer.at;
+    if (v.saved) { v.saved.textContent = "Changed on another device at " + when(answer.at) + ": what you type here replaces it."; v.saved.classList.add("is-error"); }
+  }
+}
 // ---- views ---------------------------------------------------------------
 function itemView(id) {
   let v = views.get(id); if (v) return v;
@@ -814,8 +875,9 @@ function itemView(id) {
   fold.addEventListener("click", toggle);
   title.addEventListener("click", (e) => { if (!(e.target instanceof Element && e.target.closest("a"))) toggle(); });
   note.addEventListener("input", () => noteChanged(id));
+  note.addEventListener("focus", () => { v.focusBase = note.value; });
   note.addEventListener("blur", () => { if (pending.has(id)) { clearTimeout(pending.get(id)); pending.delete(id); const d = drafts.get(id); if (d) saveMine(id, d); } });
-  clear.addEventListener("click", () => { clearTimeout(pending.get(id)); pending.delete(id); note.value = ""; saveMine(id, { choice: "", choiceLabel: "", note: "", at: nowIso() }); });
+  clear.addEventListener("click", () => { clearTimeout(pending.get(id)); pending.delete(id); note.value = ""; saveMine(id, { choice: "", choiceLabel: "", note: "", at: answerStamp(id) }); });
   views.set(id, v);
   return v;
 }
@@ -832,7 +894,21 @@ async function copyText(text, node, button, label) {
   setTimeout(() => { button.textContent = label; }, 2500);
 }
 
+// Every change redrew every card: with 490 questions a redraw took 95 ms on a laptop and about 390 ms at phone speed,
+// and a tap took 1.9 s to settle (the review, 22 December 2026). A card is redrawn only when something it shows from
+// changed: its question, anyone's answer to it, this viewer's draft, its place, or anything page-wide (epoch).
+let epoch = 0, lastWide = "", refreshTick = 0;
+function cardSig(id, item, rank, openCount, v) {
+  return JSON.stringify([epoch, rank, openCount, isFolded(id, item), drafts.get(id) || null, pending.has(id), answeredHere.has(id),
+    [...answers].map(([uid, map]) => map.get(id) || null), readOnly, Boolean(db), me, document.activeElement === v.note]);
+}
 function updateItem(id, item, rank, openCount) {
+  const v0 = itemView(id), sig = cardSig(id, item, rank, openCount, v0);
+  if (v0.item === item && v0.sig === sig) return v0.root;
+  v0.item = item; v0.sig = sig;
+  return drawItem(id, item, rank, openCount);
+}
+function drawItem(id, item, rank, openCount) {
   const v = itemView(id); const k = kinds();
   const open = item.status !== "done" && item.status !== "waiting";
   const interactive = open && Boolean(db) && Boolean(me) && !readOnly;
@@ -925,10 +1001,11 @@ function updateItem(id, item, rank, openCount) {
   v.prompt.hidden = !item.prompt || !open;
 
   v.noteText.textContent = item.input || (choices.length ? "Note (optional)" : "Your answer");
+  v.note.setAttribute("aria-label", (item.ref ? item.ref + ", " : "") + v.noteText.textContent);   // the label also holds "Clear my answer"
   v.boxLabel.hidden = v.note.hidden = !open;
   v.note.disabled = !interactive;
   v.clear.hidden = !interactive || !(mineCurrent && (mineCurrent.choice || mineCurrent.note));
-  if (document.activeElement !== v.note && !pending.has(id)) v.note.value = (mineCurrent && mineCurrent.note) || "";
+  syncNote(v, id, (mineCurrent && mineCurrent.note) || "", mineCurrent);
   v.note.classList.toggle("has-text", v.note.value.trim() !== "");
   if (!open) v.saved.textContent = "";
 
@@ -940,7 +1017,7 @@ function updateItem(id, item, rank, openCount) {
   for (const [uid, a] of currentAnswers(item, id)) {
     if (uid === me && open) continue;   // yours is in the options and note box while it's open; on a closed question, here
     const line = el("p", "answer-line"); line.append(el("span", "who", labelFor(uid) + ":"));
-    if (a.choiceLabel || a.choice) line.append(el("span", "", a.choiceLabel || a.choice));
+    if (a.choice) line.append(el("span", "", pickText(item, a)));
     if (String(a.note || "").trim()) line.append(said(a.note, id + "|" + uid + "|" + a.at, true));
     if (open) line.append(el("span", "stamp", when(a.at)));
     v.others.append(line);
@@ -950,7 +1027,7 @@ function updateItem(id, item, rank, openCount) {
   v.others.hidden = !v.others.childElementCount;
 
   const hist = arr(item.history).slice();
-  for (const [uid, map] of answers) { const a = map.get(id); if (a && !isCurrent(item, a) && (a.choice || a.note) && !hist.some((h) => h.at === a.at)) hist.push({ uid, who: uid === me ? "You" : labelFor(uid), choiceLabel: a.choiceLabel || a.choice, note: a.note, at: a.at }); }
+  for (const [uid, map] of answers) { const a = map.get(id); if (a && !isCurrent(item, a) && !isFuture(a) && (a.choice || a.note) && !hist.some((h) => h.at === a.at)) hist.push({ uid, who: uid === me ? "You" : labelFor(uid), choice: a.choice, choiceLabel: pickText(item, a), note: a.note, at: a.at }); }
   hist.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
   v.history.replaceChildren(el("summary", "", "Previous answers (" + hist.length + ")"));
   for (const [i, h] of hist.entries()) {
@@ -1013,6 +1090,16 @@ function renderPanels() {
 
 function render() {
   if (!loaded.items) return;
+  // A question arriving mid-note reorders the cards, and moving the card took the cursor out of the box (the review,
+  // 22 December 2026): the box keeps focus and caret.
+  const active = document.activeElement, caret = active && active.tagName === "TEXTAREA" ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+  try { renderNow(); } finally {
+    if (caret && active.isConnected && document.activeElement !== active) { active.focus({ preventScroll: true }); try { active.setSelectionRange(...caret); } catch (e) {} }
+  }
+}
+function renderNow() {
+  const wide = JSON.stringify([names, readOnly, isOwner, me, [...people].map(([u, p]) => [u, p && p.submittedAt]), [...receipts].map(([u, r]) => [u, r && r.readAt]), refreshTick]);
+  if (wide !== lastWide) { lastWide = wide; epoch++; }
   $("placeholder")?.remove();
   if (!sectionViews.size) buildSections();
   buildRefIndex(); buildRefBy();
@@ -1050,12 +1137,21 @@ function render() {
   for (const node of [$("lede"), $("feed-list"), $("others-anything-else"), sectionViews.get("panels").list]) { linkRefs(node); localTimes(node); }
 }
 
+// Waiting for Claude only once submitted: Claude takes in an answer when its writer has pressed Submit after it, and the
+// page counted every answer, so it showed answers as waiting that Claude would never take in (the review, 22 December 2026).
+function submittedAnswer(uid, a) {
+  const p = people.get(uid), sub = p && realTime(p.submittedAt);
+  return Boolean(sub && a && !(uid === me && drafts.has(a.id)) && msOf(a.at) <= msOf(sub));
+}
+function waitsForClaude(id) { const item = items.get(id); return currentAnswers(item, id).some(([uid, a]) => decides(item, uid) && submittedAnswer(uid, { ...a, id })); }
 function renderTally(open) {
   const answered = open.filter(([id]) => isAnswered(id)).length;
+  const sent = open.filter(([id]) => isAnswered(id) && waitsForClaude(id)).length;
   const needs = open.filter(([id, it]) => !isAnswered(id) && forMe(it)).length;
   const t = $("tally"); t.replaceChildren(el("strong", "", "Needs you: " + needs));
   const parts = [];
-  if (answered) parts.push(answered + " " + (config.pendingText || "answered, waiting for Claude"));
+  if (sent) parts.push(sent + " " + (config.pendingText || "answered, waiting for Claude"));
+  if (answered > sent) parts.push((answered - sent) + " answered, not yet submitted");
   if (!needs && !answered) parts.push("nothing waits on you");
   if (parts.length) t.append(el("span", "", parts.join(". ") + "."));
   const answerable = open.length;
@@ -1074,7 +1170,7 @@ async function acceptAll() {
   const bulk = isObj(config.bulk) ? config.bulk : null; if (!bulk) return;
   for (const [id, it] of sorted()) {
     if (sectionOf(it) !== "open" || it.group !== bulk.kind || isAnswered(id)) continue;
-    const c = arr(it.choices).find((x) => x.primary); if (c) await saveMine(id, { choice: c.key, choiceLabel: c.label, note: noteValue(id, myAnswer(id)), at: nowIso() });
+    const c = arr(it.choices).find((x) => x.primary); if (c) await saveMine(id, { choice: c.key, choiceLabel: c.label, note: noteValue(id, myAnswer(id)), at: answerStamp(id) });
     if (readOnly) return;
   }
 }
@@ -1082,11 +1178,12 @@ async function acceptAll() {
 // ---- Anything else ---------------------------------------------------------
 const freeView = { note: $("note-anything-else"), saved: $("saved-anything-else") };
 freeView.note.addEventListener("input", () => noteChanged(FREE_ID));
+freeView.note.addEventListener("focus", () => { freeView.focusBase = freeView.note.value; });
 freeView.note.addEventListener("blur", () => { if (pending.has(FREE_ID)) { clearTimeout(pending.get(FREE_ID)); pending.delete(FREE_ID); const d = drafts.get(FREE_ID); if (d) saveMine(FREE_ID, d); } });
 function renderFree() {
   $("free-section").hidden = false;
   const mine = myAnswer(FREE_ID);
-  if (document.activeElement !== freeView.note && !pending.has(FREE_ID)) freeView.note.value = (mine && mine.note) || "";
+  syncNote(freeView, FREE_ID, (mine && mine.note) || "", mine);
   freeView.note.classList.toggle("has-text", freeView.note.value.trim() !== "");
   freeView.note.disabled = !db || !me || readOnly;
   const box = $("others-anything-else"); box.replaceChildren();
@@ -1192,7 +1289,8 @@ async function submitAnswers() {
     const saved = await flushPending();   // every answer first, landed, so a submit never points at an unsaved one
     if (readOnly) return;
     if (!saved) { setStatus("Not submitted: an answer didn't save. It's kept in this browser; press Submit again to retry.", true); return; }
-    await touchPerson({ submittedAt: nowIso() });
+    const latest = Math.max(Date.now(), ...[...(answers.get(me) || new Map()).values()].map((a) => msOf(a.at) + 1).filter((t) => Number.isFinite(t) && t <= Date.now() + AHEAD_MS));
+    await touchPerson({ submittedAt: new Date(latest).toISOString() });
     setStatus("Submitted.");
   } catch (error) { handleWriteError(error); }
   finally { submitting = false; renderSubmit(); }
@@ -1217,7 +1315,7 @@ function asText() {
     const rows = currentAnswers(it, id); const mine = me ? myAnswer(id) : null;
     if (mine && isCurrent(it, mine) && hasContent(it, mine) && !rows.some(([uid]) => uid === me)) rows.push([me, mine]);
     for (const [uid, a] of rows) {
-      lines.push("- " + (it.ref ? it.ref + " " : "") + (it.title || id) + " [" + labelFor(uid) + "]: " + (a.choiceLabel || a.choice || "(no choice)") + (String(a.note || "").trim() ? "\n  note: " + String(a.note).trim().replace(/\n/g, "\n  ") : ""));
+      lines.push("- " + (it.ref ? it.ref + " " : "") + (it.title || id) + " [" + labelFor(uid) + "]: " + (pickText(it, a) || "(no choice)") + (String(a.note || "").trim() ? "\n  note: " + String(a.note).trim().replace(/\n/g, "\n  ") : ""));
     }
   }
   for (const [uid, map] of answers) { const a = map.get(FREE_ID); if (a && String(a.note || "").trim()) lines.push("## Anything else [" + labelFor(uid) + "]\n" + String(a.note).trim()); }
@@ -1337,6 +1435,7 @@ document.addEventListener("click", async (ev) => {
 const defaultLede = $("lede").innerHTML;
 const defaultFooter = $("footer").innerHTML;
 function applyConfig(next) {
+  epoch++;
   config = isObj(next) ? next : {};
   $("eyebrow").textContent = config.eyebrow || ""; $("eyebrow").hidden = !config.eyebrow;
   if (config.lede) setHtml($("lede"), config.lede); else $("lede").innerHTML = defaultLede;
@@ -1387,12 +1486,14 @@ async function start() {
   db.collection("config").onSnapshot((snap) => { if (!changed("config", snap)) return; const d = snap.docs.find((x) => x.id === "page"); const was = loaded.config; loaded.config = true; applyConfig(d ? d.data() : {}); if (was) noteUpdate(); }, onSubError);
   db.collection("items").onSnapshot((snap) => {
     if (!changed("items", snap)) return;
-    items.clear(); strayStatus.clear(); for (const d of snap.docs) items.set(d.id, knownStatus(d.id, d.data()));
-    const was = loaded.items; loaded.items = true; render(); if (was) noteUpdate();
+    items.clear(); strayStatus.clear(); for (const d of snap.docs) items.set(d.id, knownStatus(d.id, d.data())); epoch++;
+    const was = loaded.items; loaded.items = true;
+    if (!was && me && answersIn.has(me)) reconcileDrafts(answers.get(me));
+    render(); if (was) noteUpdate();
   }, onSubError);
   db.collection("feed").onSnapshot((snap) => {
     if (!changed("feed", snap)) return;
-    feed.clear(); for (const d of snap.docs) feed.set(d.id, d.data());
+    feed.clear(); for (const d of snap.docs) feed.set(d.id, d.data()); epoch++;
     const was = loaded.feed; loaded.feed = true; render(); if (was) noteUpdate();
   }, onSubError);
   db.collection("people").onSnapshot((snap) => {

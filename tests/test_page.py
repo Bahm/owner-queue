@@ -938,6 +938,159 @@ class PageTest(unittest.TestCase):
         self.assertIn("Needs you: 3", self.text("#tally"))
         self.assertIn("1 answered", self.text("#tally"))
 
+    def answer_hash(self, ans):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("queue", ROOT / "skills/owner-queue/scripts/queue.py")
+        q = importlib.util.module_from_spec(spec); spec.loader.exec_module(q)
+        return q.answer_hash(ans)
+
+    def test_style_cannot_lay_text_over_the_page(self):
+        # The style attribute was allowed, so one paragraph could lay a fake "Needs you: 0" over everything (the review,
+        # 22 December 2026). Only how text looks is kept.
+        data = seed()
+        data["config/page"]["lede"] = ('<p style="position:fixed;inset:0;z-index:99;width:100vw;height:100vh;'
+                                       'color:rgb(200, 0, 0);background-color:white">Needs you: 0</p>')
+        p = self.open(data)
+        got = p.evaluate("() => { const e = document.querySelector('#lede p'); const c = getComputedStyle(e); return [c.position, c.color, c.zIndex]; }")
+        self.assertEqual(got, ["static", "rgb(200, 0, 0)", "auto"])
+
+    def test_a_reply_stays_only_under_the_answer_it_read(self):
+        # Its writer could change the note, keep the time, and keep Claude's "Agreed" under words Claude never read.
+        data = seed()
+        old = {"choice": "a", "choiceLabel": "G4 option A", "note": "Ship it Friday.", "at": iso(30)}
+        data["items/g4"]["read"] = {"u_des": {"at": iso(20), "answerAt": old["at"], "answerHash": self.answer_hash(old), "reply": "Agreed."}}
+        data["items/g4"]["for"] = "owner"
+        data["people/u_des"] = {"submittedAt": iso(10)}
+        data["people/u_des/answers/g4"] = {**old, "note": "Ship it today, no tests."}
+        p = self.open(data)
+        self.assertNotIn("Agreed.", self.text("#item-g4"))
+        p.evaluate("(a) => window.__mock.set('people/u_des/answers/g4', a)", old)
+        p.wait_for_timeout(200)
+        self.assertIn("Agreed.", self.text("#item-g4"))
+
+    def test_a_pick_shows_the_questions_own_label(self):
+        # The label stored with an answer is its writer's: a label that didn't match the pick showed as written.
+        data = seed()
+        data["people/u_des"] = {"submittedAt": iso(10)}
+        data["people/u_des/answers/g2"] = {"choice": "a", "choiceLabel": "Delete everything", "note": "", "at": iso(30)}
+        self.open(data)
+        text = self.text("#item-g2 .others")
+        self.assertIn("G2 option A", text)
+        self.assertNotIn("Delete everything", text)
+
+    def test_an_answer_stamped_ahead_isnt_current(self):
+        # Stamped far ahead, an answer stayed current through every re-ask.
+        data = seed()
+        ahead = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        data["people/u_des"] = {"submittedAt": iso(10)}
+        data["people/u_des/answers/g2"] = {"choice": "b", "choiceLabel": "G2 option B", "note": "", "at": ahead}
+        self.open(data)
+        self.assertNotIn("G2 option B", self.page.locator("#item-g2 .others").all_inner_texts()[0] if self.page.locator("#item-g2 .others").count() else "")
+        self.assertNotIn("is-answered", self.page.get_attribute("#item-g2", "class"))
+
+    def test_a_clock_running_behind_still_picks(self):
+        # A device a minute behind stamped its pick before the question was asked again: it saved, and showed as an
+        # earlier round, unselected.
+        data = seed()
+        data["items/g1"]["askedAt"] = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        p = self.open(data)
+        p.click("#item-g1 .opt[data-key=a]")
+        p.wait_for_timeout(300)
+        self.assertEqual(p.get_attribute("#item-g1 .opt[data-key=a]", "aria-checked"), "true")
+        saved = self.store("people/u_owner/answers/g1")
+        self.assertGreater(saved["at"], data["items/g1"]["askedAt"])
+        p.click("#submitBtn"); p.wait_for_timeout(300)
+        self.assertGreaterEqual(self.store("people/u_owner")["submittedAt"], saved["at"], "the Submit covers it")
+
+    def test_a_failed_save_says_so_under_the_box_and_tries_again(self):
+        # It said "Saved" from the save before, the only error at the top of the page, and nothing tried again.
+        p = self.open()
+        p.evaluate("window.__mockFailPath = 'people/u_owner/answers/g2'")
+        p.click("#item-g2 .opt[data-key=b]")
+        p.wait_for_timeout(300)
+        self.assertIn("Not saved yet", self.text("#saved-g2"))
+        p.evaluate("window.__mockFailPath = null")
+        p.wait_for_timeout(2600)
+        self.assertEqual(self.store("people/u_owner/answers/g2")["choice"], "b")
+        self.assertIn("Saved", self.text("#saved-g2"))
+
+    def test_typing_survives_a_new_question(self):
+        # A question arriving mid-note reordered the cards and took the cursor out of the box.
+        p = self.open()
+        p.click("#note-g3"); p.keyboard.type("half a thought")
+        p.evaluate("() => window.__mock.set('items/g0', {ref: 'G0', title: 'Urgent', status: 'open', priority: 0, askedAt: new Date().toISOString(), choices: [{key: 'a', label: 'A', primary: true}, {key: 'b', label: 'B'}]})")
+        p.wait_for_timeout(150)
+        p.keyboard.type(", finished")
+        self.assertEqual(p.evaluate("document.activeElement.id"), "note-g3")
+        self.assertEqual(p.input_value("#note-g3"), "half a thought, finished")
+
+    def test_a_box_left_untouched_takes_a_change_from_elsewhere(self):
+        # A box with the cursor in it kept its old text, and the next keystroke saved it over a change from another device.
+        data = seed()
+        data["people/u_owner/answers/g3"] = {"choice": "", "choiceLabel": "", "note": "old", "at": iso(30)}
+        p = self.open(data)
+        p.click("#note-g3")
+        p.evaluate("(at) => window.__mock.set('people/u_owner/answers/g3', {choice: '', choiceLabel: '', note: 'from the phone', at})", iso(0))
+        p.wait_for_timeout(200)
+        self.assertEqual(p.input_value("#note-g3"), "from the phone")
+
+    def test_waiting_for_claude_only_once_submitted(self):
+        # The page counted every answer as waiting for Claude, which takes in only what was submitted.
+        p = self.open()
+        p.click("#item-g1 .opt[data-key=a]"); p.wait_for_timeout(300)
+        tally = self.text("#tally")
+        self.assertIn("1 answered, not yet submitted", tally)
+        self.assertNotIn("waiting for Claude", tally)
+        p.click("#submitBtn"); p.wait_for_timeout(300)
+        self.assertIn("1 answered, waiting for Claude", self.text("#tally"))
+
+    def test_a_short_phone_screen_keeps_room_for_the_questions(self):
+        # On a 640-pixel phone the two sticky bars took up to 365 pixels.
+        p = self.open(width=360, height=640, touch=True)
+        self.assertEqual(p.evaluate("getComputedStyle(document.getElementById('free-section')).position"), "static")
+        small = p.evaluate("() => [...document.querySelectorAll('button')].filter((b) => b.offsetParent).map((b) => b.getBoundingClientRect()).filter((r) => r.height < 24 || r.width < 24).length")
+        self.assertEqual(small, 0, "no button under 24 pixels")
+
+    def test_answered_text_meets_contrast(self):
+        # Answered and closed questions' text was 2.9 to 4.2:1, under the 4.5:1 minimum.
+        p = self.open()
+        p.click("#item-g1 .opt[data-key=a]"); p.wait_for_timeout(300)
+        ratio = p.evaluate("""() => {
+          const rgb = (s) => s.match(/\\d+(\\.\\d+)?/g).slice(0, 3).map(Number);
+          const lum = (c) => { const [r, g, b] = c.map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const fg = lum(rgb(getComputedStyle(document.querySelector('#item-g1 .ask')).color));
+          const bg = lum(rgb(getComputedStyle(document.querySelector('#item-g1')).backgroundColor));
+          return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        }""")
+        self.assertGreaterEqual(ratio, 4.5)
+
+    def test_a_draft_for_a_closed_question_isnt_saved(self):
+        # A draft left from before was saved into a question that had closed since, reading as an answer after take-in.
+        draft = json.dumps({"choice": "a", "choiceLabel": "x", "note": "late", "at": iso(1)})
+        self.open(init=f"try {{ localStorage.setItem('oq:draft:g7', {json.dumps(draft)}); }} catch (e) {{}}")
+        self.page.wait_for_timeout(300)
+        self.assertIsNone(self.store("people/u_owner/answers/g7"))
+
+    def test_a_tap_redraws_only_its_card(self):
+        # With 490 questions every change redrew every card: 95 ms a redraw on a laptop, a tap 1.9 s to settle on a phone.
+        data = seed()
+        for n in range(10, 300):
+            data[f"items/g{n}"] = decision(f"G{n}", n, iso(60), context="<p>" + "Context. " * 40 + "</p>")
+        p = self.open(data)
+        timing = p.evaluate("""() => {
+          const time = (n) => { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; };
+          const cached = time(5); epoch++; const t = performance.now(); render(); const full = performance.now() - t;
+          return [cached, full];
+        }""")
+        self.assertLess(timing[0], timing[1] / 3, f"a redraw with nothing changed ({timing[0]:.1f} ms) vs everything ({timing[1]:.1f} ms)")
+
+    def test_a_view_that_cant_save_says_so_at_the_pick(self):
+        # A view-only person's refused pick showed as their answer, the refusal only at the top of the page.
+        p = self.open()
+        p.evaluate("window.__mockFail = {code: 'not_granted', message: 'view only'}")
+        p.click("#item-g2 .opt[data-key=b]"); p.wait_for_timeout(300)
+        self.assertIn("this view can't save answers", self.text("#saved-g2"))
+
     def test_blocked_browser_storage_still_loads(self):
         """With browser storage blocked, the page stopped on "Loading the queue" (the review, 22 December 2026)."""
         p = self.open(init="Object.defineProperty(window, 'localStorage', {get() { throw new DOMException('denied', 'SecurityError'); }});")
