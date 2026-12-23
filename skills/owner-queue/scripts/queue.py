@@ -153,11 +153,21 @@ def die(msg):
     sys.exit(msg)
 
 
+def read_state(path):
+    """Also one from before 2.28.1, which Windows wrote in its own code page: `init` puts a "·" in every state file, so
+    after the update no command could read such a queue. The next save makes it UTF-8."""
+    raw = path.read_bytes()
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except UnicodeDecodeError:
+        return json.loads(raw.decode("mbcs" if os.name == "nt" else "latin-1", "replace"))
+
+
 def load_state(slug):
     path = cache_root() / slug / "state.json"
     if not path.exists():
         die(f"No queue '{slug}' here ({path}). Run `queue.py init` first, or `queue.py status` to list queues.")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return read_state(path)
 
 
 def save_state(state):
@@ -788,7 +798,7 @@ def cmd_init(a):
     if (folder / "state.json").exists() and not a.force:
         die(f"Queue '{slug}' already exists in {folder}. Pass --force to start it again, or --slug for another.")
     if (folder / "state.json").exists():
-        old = json.loads((folder / "state.json").read_text(encoding="utf-8"))
+        old = read_state(folder / "state.json")
         if old.get("url"):   # --force on a live queue reset its numbering and blanked its settings (the review, 22 December 2026)
             die(f"Queue '{slug}' is live at {old['url']}: --force would restart its numbering and blank its settings. "
                 "To rebuild this machine's state for it, use `queue.py adopt`; for a new queue, pick another --slug.")
@@ -2276,7 +2286,7 @@ def cmd_status(a):
     if not a.slug:
         root = cache_root()
         for f in sorted(root.glob("*/state.json")) if root.exists() else []:
-            s = json.loads(f.read_text(encoding="utf-8"))
+            s = read_state(f)
             print(f"{s['slug']}: {s['title']}  {s.get('url') or '(not published)'}")
         return
     s = load_state(a.slug)

@@ -146,6 +146,22 @@ class QueueScript(unittest.TestCase):
         written = json.loads(Path(self.writes(r)[0]["file_path"]).read_bytes().decode("utf-8"))
         self.assertEqual(written["pick"], "16 m → mountains read…")
 
+    def test_a_state_file_in_the_systems_own_encoding_is_read(self):
+        # Before 2.28.1 Windows wrote state.json in its own code page, and `init` puts a "·" in every one: after the
+        # update no command could read such a queue, and `status` crashed for all of them.
+        self.init()
+        state = self.tmp / "owner-queue/t/state.json"
+        text = state.read_text(encoding="utf-8")
+        self.assertIn("·", text)
+        state.write_bytes(text.encode("mbcs" if os.name == "nt" else "latin-1"))
+        self.run_q("init", "Another", "--slug", "u", "--prefix", "U")
+        listed = self.run_q("status").stdout
+        self.assertIn("t: Test <Queue>", listed)
+        self.assertIn("u: Another", listed)
+        self.assertIn("is live at", self.run_q("init", "Test", "--slug", "t", "--force", ok=False).stderr)
+        self.run_q("ask", "t", self.item_file(GOOD))
+        self.assertIn("Test <Queue> · since", json.loads(state.read_bytes().decode("utf-8"))["config"]["eyebrow"], "saved as UTF-8 from then on")
+
     def test_reask_reopens_a_taken_in_question(self):
         self.init()
         self.run_q("ask", "t", self.item_file(GOOD))
