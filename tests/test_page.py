@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The queue page in a real browser (Playwright), against a stand-in store. Run: python3 -m unittest tests/test_page.py"""
-import atexit, datetime as dt, functools, http.server, json, os, shutil, tempfile, threading, unittest
+import atexit, datetime as dt, functools, http.server, importlib.util, json, os, shutil, tempfile, threading, unittest
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -395,6 +395,58 @@ class PageTest(unittest.TestCase):
         self.assertNotIn("G8", opened)
         self.assertIn("G9", opened, "never taken in: still open")
         self.assertIn("not a status the page knows", p.locator(".item:has(.ref:text-is('G9'))").first.inner_text())
+
+    def test_records_of_any_shape_never_break_the_page(self):
+        # The script had this test and the page didn't (the review, 22 December 2026): anyone the queue is shared with
+        # writes their own records directly, and an Editor writes any. Every field the page reads, given every wrong type,
+        # may lose that field but never the page: each question still shows, and a sound one can still be answered.
+        spec = importlib.util.spec_from_file_location("queue_script", ROOT / "skills/owner-queue/scripts/queue.py")
+        script = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(script)
+        config = ["bulk", "delegated", "eyebrow", "footer", "kinds", "lede", "owner", "panels", "pendingText", "queueKey", "savedText",
+                  "sound", "unsafe", "urgent"]
+        mark = {"answerAt": iso(9), "answerHash": "00000000", "at": iso(8), "label": "Agreed", "reply": "Agreed.", "status": "read"}
+        past = {"uid": "u_owner", "who": "owner", "choiceLabel": "A", "note": "n", "at": iso(90)}
+        opinion = {"by": "Reviewer", "pick": "b", "text": "Faster.", "why": "Faster."}
+        for v in [None, 0, 1.5, True, [], ["x"], [None], [[]], {}, {"a": 1}, {"at": None}, "", "2099-01-01T00:00:00.000Z", "x" * 3000,
+                  "<img src=x onerror='window.__pwned=1'>"]:
+            data, good = seed(), decision("X", 20, iso(60))
+            bad = {"whole": v}
+            for f in sorted(script.ITEM_FIELDS):
+                bad["f-" + f] = {**good, "ref": "F" + f, f: v}
+            for f in sorted(script.CHOICE_FIELDS):
+                bad["c-" + f] = {**good, "choices": [{**good["choices"][0], f: v}, good["choices"][1]]}
+            for f in sorted(script.STEP_FIELDS):
+                bad["s-" + f] = {**good, "group": "yours", "steps": [{"text": "Run", "command": "ls", f: v}]}
+            for name, whole in (("read", mark), ("history", past), ("secondOpinion", opinion)):
+                for f in whole:
+                    one = {**whole, f: v}
+                    bad[f"{name}-{f}"] = {**good, name: {"u_owner": one} if name == "read" else [one] if name == "history" else one}
+            bad.update({"l-choices": {**good, "choices": [v]}, "l-steps": {**good, "steps": [v]}, "l-history": {**good, "history": [v]},
+                        "l-read": {**good, "read": {"u_owner": v}}, "l-pros": {**good, "choices": [{**good["choices"][0], "pros": [v]}]}})
+            data.update({"items/" + k: rec for k, rec in bad.items()})
+            data.update({"feed/w": v, "feed/h": {"at": iso(2), "html": v}, "feed/a": {"at": v, "html": "odd time"}, "people/u_w": v,
+                         "people/u_des": {"submittedAt": v, "lastAnswerAt": v}, "people/u_owner": {"submittedAt": v, "lastAnswerAt": v},
+                         "receipts/u_owner": {"readAt": v}, "receipts/u_des": v, "people/u_des/answers/g3": v,
+                         "people/u_des/answers/anything-else": {"note": v, "at": v}})
+            for who in ("u_des", "u_owner"):
+                for f, ref in (("choice", "g2"), ("note", "g3"), ("at", "g4"), ("choiceLabel", "c-key")):
+                    data.setdefault(f"people/{who}/answers/{ref}", {"choice": "a", "choiceLabel": "A", "note": "n", "at": iso(5), f: v})
+            with self.subTest(value=repr(v)[:40]):
+                p = self.open(data)
+                shown = set(p.evaluate("[...document.querySelectorAll('[id^=\"item-\"]')].map((n) => n.id.slice(5))"))
+                self.assertEqual({k for k in bad if k != "whole"} - shown, set(), "a question that doesn't show")
+                p.evaluate("""async ([fields, v, sound]) => {
+                  const drawn = () => new Promise((r) => setTimeout(() => requestAnimationFrame(r)));
+                  for (const f of fields) { window.__mock.set('config/page', {...sound, [f]: v}); await drawn(); }
+                  window.__mock.set('config/page', sound); await drawn(); }""", [config, v, data["config/page"]])
+                p.click("#item-g1 .opt[data-key='b']", timeout=5000)
+                self.settle()
+                self.assertEqual((self.store("people/u_owner/answers/g1") or {}).get("choice"), "b")
+                self.assertIsNone(p.evaluate("window.__pwned || null"))
+                self.assertEqual(self.errors, [])
+                self.ctx.close()
+        self.ctx = None
 
     def test_no_chip_widens_a_phone_screen(self):
         # The tag for a status the page doesn't know made a 360 px phone's page 476 px wide, so it scrolled sideways.

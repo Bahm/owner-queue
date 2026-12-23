@@ -284,6 +284,8 @@ const $ = (id) => document.getElementById(id);
 function el(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text !== undefined && text !== null) n.textContent = String(text); return n; }
 function isObj(v) { return Boolean(v) && typeof v === "object" && !Array.isArray(v); }
 function arr(v) { return Array.isArray(v) ? v : []; }
+// The records in a list, as the script's records() reads them: one null among a question's options blanked the whole queue.
+function records(v) { return arr(v).filter(isObj); }
 function nowIso() { return new Date().toISOString(); }
 function setStatus(text, error) { $("status").textContent = text || ""; $("status").classList.toggle("is-error", Boolean(error)); }
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -466,7 +468,7 @@ function reaskMark(item, uid, a) {
 // A pick is shown by the question's own label for it: the label stored with an answer is whatever its writer put there.
 function pickText(item, a) {
   if (!a || !a.choice) return "";
-  const c = arr(item && item.choices).find((x) => x.key === a.choice);
+  const c = records(item && item.choices).find((x) => x.key === a.choice);
   return c ? String(c.label || c.key) : String(a.choiceLabel || a.choice) + " (not one of this question's choices now)";
 }
 function clip(text, n) { return text.length > n ? text.slice(0, n - 1) + "…" : text; }
@@ -575,8 +577,8 @@ function plainText(html) { return String(html ?? "").replace(/<(code|pre|kbd|a|b
 function prose(text) { return String(text ?? "").replace(/`[^`]*`/g, " "); }
 function itemText(it) {
   const parts = [it.title, it.ask, plainText(it.context), plainText(it.details), it.pick, it.priorityReason, it.blocking, it.effort, it.cost, it.undo, it.unblocks, it.outcome, it.needs];
-  for (const s of arr(it.steps)) parts.push(s && s.text);
-  for (const c of arr(it.choices)) parts.push(c.label, c.cost, ...arr(c.pros), ...arr(c.cons));
+  for (const s of records(it.steps)) parts.push(s.text);
+  for (const c of records(it.choices)) parts.push(c.label, c.cost, ...arr(c.pros), ...arr(c.cons));
   return parts.filter(Boolean).map(prose).join("\n");
 }
 function buildRefBy() {
@@ -722,7 +724,7 @@ function knownStatus(id, item) {
   return { ...item, status: item.takenAt ? "done" : "open" };
 }
 function sectionOf(item) { return item.status === "done" ? "done" : item.status === "waiting" ? "waiting" : "open"; }
-function isDecision(item) { return arr(item.choices).length >= 2 && item.group !== "yours"; }
+function isDecision(item) { return records(item.choices).length >= 2 && item.group !== "yours"; }
 // Blocking questions first, low-priority ones last, each part by its number.
 function blocks(item) { return typeof item.blocking === "string" && item.blocking.trim() !== "" && sectionOf(item) === "open"; }
 function sorted() { return [...items.entries()].sort(([, a], [, b]) => (blocks(b) - blocks(a)) || (!!a.lowPriority - !!b.lowPriority) || (a.priority ?? Infinity) - (b.priority ?? Infinity) || (a.order ?? 999) - (b.order ?? 999) || String(a.ref || "").localeCompare(String(b.ref || ""), undefined, { numeric: true })); }
@@ -953,7 +955,7 @@ function drawItem(id, item, rank, openCount) {
   if (changedKey(v, "context", item.context)) setHtml(v.context, item.context || "");
   v.context.hidden = !item.context;
 
-  const choices = arr(item.choices);
+  const choices = records(item.choices);
   if (changedKey(v, "choices", [choices, item.secondOpinion])) {
     v.opts.replaceChildren();
     for (const c of choices) {
@@ -994,9 +996,9 @@ function drawItem(id, item, rank, openCount) {
   v.needs.hidden = !item.needs || !open;
   if (changedKey(v, "steps", item.steps)) {
     v.steps.replaceChildren();
-    for (const s of arr(item.steps)) { const li = el("li"); if (s.text) li.append(withLinks(el("p"), s.text)); if (s.command) li.append(commandBlock(s.command)); v.steps.append(li); }
+    for (const s of records(item.steps)) { const li = el("li"); if (s.text) li.append(withLinks(el("p"), s.text)); if (s.command) li.append(commandBlock(s.command)); v.steps.append(li); }
   }
-  v.steps.hidden = !arr(item.steps).length || !open;
+  v.steps.hidden = !records(item.steps).length || !open;
   if (changedKey(v, "prompt", [item.prompt, doer])) { v.prompt.replaceChildren(); if (item.prompt) { v.prompt.append(el("span", "label", doer ? "When you're ready, paste this into the chat" : "The prompt to paste into the chat, when ready")); v.prompt.append(commandBlock(item.prompt, "Copy prompt")); } }
   v.prompt.hidden = !item.prompt || !open;
 
@@ -1026,7 +1028,7 @@ function drawItem(id, item, rank, openCount) {
   }
   v.others.hidden = !v.others.childElementCount;
 
-  const hist = arr(item.history).slice();
+  const hist = records(item.history);
   for (const [uid, map] of answers) { const a = map.get(id); if (a && !isCurrent(item, a) && !isFuture(a) && (a.choice || a.note) && !hist.some((h) => h.at === a.at)) hist.push({ uid, who: uid === me ? "You" : labelFor(uid), choice: a.choice, choiceLabel: pickText(item, a), note: a.note, at: a.at }); }
   hist.sort((a, b) => String(a.at || "").localeCompare(String(b.at || "")));
   v.history.replaceChildren(el("summary", "", "Previous answers (" + hist.length + ")"));
@@ -1076,7 +1078,7 @@ function buildSections() {
 }
 
 function renderPanels() {
-  const view = sectionViews.get("panels"); const panels = arr(config.panels);
+  const view = sectionViews.get("panels"); const panels = records(config.panels);
   if (!changedKey(view, "panels", panels)) return;
   view.list.replaceChildren();
   for (const p of panels) {
@@ -1162,7 +1164,7 @@ function renderTally(open) {
 function renderBulk(open) {
   const b = $("bulkBtn"); if (!b) return;
   const bulk = isObj(config.bulk) && config.bulk.kind ? config.bulk : null;
-  const list = bulk ? open.filter(([id, it]) => it.group === bulk.kind && !isAnswered(id) && arr(it.choices).some((c) => c.primary)) : [];
+  const list = bulk ? open.filter(([id, it]) => it.group === bulk.kind && !isAnswered(id) && records(it.choices).some((c) => c.primary)) : [];
   b.hidden = list.length < 2; b.disabled = !db || !me || readOnly;
   b.textContent = ((bulk && bulk.label) || "Accept all Recommended") + " (" + list.length + ")";
 }
@@ -1170,7 +1172,7 @@ async function acceptAll() {
   const bulk = isObj(config.bulk) ? config.bulk : null; if (!bulk) return;
   for (const [id, it] of sorted()) {
     if (sectionOf(it) !== "open" || it.group !== bulk.kind || isAnswered(id)) continue;
-    const c = arr(it.choices).find((x) => x.primary); if (c) await saveMine(id, { choice: c.key, choiceLabel: c.label, note: noteValue(id, myAnswer(id)), at: answerStamp(id) });
+    const c = records(it.choices).find((x) => x.primary); if (c) await saveMine(id, { choice: c.key, choiceLabel: c.label, note: noteValue(id, myAnswer(id)), at: answerStamp(id) });
     if (readOnly) return;
   }
 }
@@ -1486,14 +1488,14 @@ async function start() {
   db.collection("config").onSnapshot((snap) => { if (!changed("config", snap)) return; const d = snap.docs.find((x) => x.id === "page"); const was = loaded.config; loaded.config = true; applyConfig(d ? d.data() : {}); if (was) noteUpdate(); }, onSubError);
   db.collection("items").onSnapshot((snap) => {
     if (!changed("items", snap)) return;
-    items.clear(); strayStatus.clear(); for (const d of snap.docs) items.set(d.id, knownStatus(d.id, d.data())); epoch++;
+    items.clear(); strayStatus.clear(); for (const d of snap.docs) if (isObj(d.data())) items.set(d.id, knownStatus(d.id, d.data())); epoch++;
     const was = loaded.items; loaded.items = true;
     if (!was && me && answersIn.has(me)) reconcileDrafts(answers.get(me));
     render(); if (was) noteUpdate();
   }, onSubError);
   db.collection("feed").onSnapshot((snap) => {
     if (!changed("feed", snap)) return;
-    feed.clear(); for (const d of snap.docs) feed.set(d.id, d.data()); epoch++;
+    feed.clear(); for (const d of snap.docs) if (isObj(d.data())) feed.set(d.id, d.data()); epoch++;
     const was = loaded.feed; loaded.feed = true; render(); if (was) noteUpdate();
   }, onSubError);
   db.collection("people").onSnapshot((snap) => {
