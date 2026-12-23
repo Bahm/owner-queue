@@ -692,6 +692,50 @@ class PageTest(unittest.TestCase):
         p = self.open(data)
         self.assertIn("Claude took in your answers on", self.text("#submitLine"))
 
+    def test_answers_saved_after_submit_are_not_called_sent(self):
+        data = seed()
+        data["people/u_owner"] = {"submittedAt": iso(30)}
+        data["people/u_owner/answers/g1"] = {"choice": "", "choiceLabel": "", "note": "merged", "at": iso(5)}
+        data["people/u_owner/answers/g2"] = {"choice": "", "choiceLabel": "", "note": "merged", "at": iso(4)}
+        p = self.open(data)
+        self.assertEqual(self.text("#submitBtn"), "Submit 2 new answers", "not \"Submit again\": these were never sent")
+        self.assertIn("2 answers since your last Submit aren't sent yet", self.text("#submitLine"))
+
+    def test_an_answer_from_before_a_re_ask_is_not_new(self):
+        # Asked again since, the question shows unanswered, and a Submit would send nothing Claude takes in.
+        data = seed()   # G1 was asked 60 minutes ago
+        data["people/u_owner/answers/g1"] = {"choice": "a", "choiceLabel": "G1 option A", "note": "", "at": iso(100)}
+        p = self.open(data)
+        self.assertEqual(self.text("#submitBtn"), "Submit answers", "never submitted")
+        p.evaluate("(at) => window.__mock.set('people/u_owner', {submittedAt: at})", iso(200))
+        self.settle()
+        self.assertEqual(self.text("#submitBtn"), "Submit again")
+        self.assertNotIn("sent yet", self.text("#submitLine"))
+
+    def test_an_answer_that_did_not_save_is_not_called_sent(self):
+        data = seed()
+        data["people/u_owner"] = {"submittedAt": iso(3), "lastAnswerAt": iso(5)}
+        p = self.open(data)
+        p.click("#item-g1 .opt[data-key='a']"); self.settle()
+        p.evaluate("window.__mockFailPath = 'people/u_owner/answers/'")
+        p.click("#item-g2 .opt[data-key='b']"); self.settle()
+        self.assertIn("Not saved yet", self.text("#saved-g2"))
+        self.assertEqual(self.text("#submitBtn"), "Submit 2 new answers", "one saved, one kept in this browser")
+        self.assertIn("2 answers since your last Submit aren't sent yet", self.text("#submitLine"))
+        p.evaluate("window.__mockFailPath = null")
+        p.click("#submitBtn"); p.wait_for_function("document.getElementById('status').textContent === 'Submitted.'"); self.settle()
+        self.assertEqual(self.store("people/u_owner/answers/g2")["choice"], "b")
+        self.assertEqual(self.text("#submitBtn"), "Submit again")
+        self.assertNotIn("sent yet", self.text("#submitLine"))
+
+    def test_submit_again_when_nothing_new(self):
+        data = seed()
+        data["people/u_owner"] = {"submittedAt": iso(3)}
+        data["people/u_owner/answers/g1"] = {"choice": "", "choiceLabel": "", "note": "merged", "at": iso(5)}
+        p = self.open(data)
+        self.assertEqual(self.text("#submitBtn"), "Submit again")
+        self.assertNotIn("sent yet", self.text("#submitLine"))
+
     def test_unattended_wake_mirrors_owner_submits_only(self):
         data = seed()
         data["config/page"]["unsafe"] = {"unattendedWake": True, "collaboratorWake": False}

@@ -1251,10 +1251,24 @@ function pendingSubmit(uid) {
   const p = people.get(uid); const at = p && realTime(p.submittedAt); if (!at) return null;
   const r = receipts.get(uid); return r && String(r.readAt || "") >= at ? null : at;
 }
+// This viewer's answers not sent yet: Claude reads an answer once its writer has pressed Submit after it, so with any of
+// these the button must not read "Submit again", as if they had gone. As the tally counts them: an answer to the question
+// as it's asked now, and one picked or typed whose save hasn't landed, or failed.
+function unsentAnswers() {
+  const p = people.get(me), at = p && realTime(p.submittedAt); let n = 0;
+  for (const id of new Set([...(answers.get(me) || new Map()).keys(), ...drafts.keys()])) {
+    const a = myAnswer(id), item = items.get(id);
+    if (id === FREE_ID ? !String((a && a.note) || "").trim() : !item || sectionOf(item) === "done" || !isCurrent(item, a) || !hasContent(item, a)) continue;
+    const saved = realTime(a.at);
+    if (a === drafts.get(id) || (saved && !(at && saved <= at))) n++;
+  }
+  return n;
+}
 function renderSubmit() {
   const b = $("submitBtn"); b.disabled = !db || !me || readOnly || submitting;
   const mine = me && people.get(me); const r = me && receipts.get(me);
-  b.textContent = submitting ? "Submitting…" : mine && pendingSubmit(me) ? "Submit again" : "Submit answers";
+  const unsent = me ? unsentAnswers() : 0;
+  b.textContent = submitting ? "Submitting…" : unsent ? "Submit " + unsent + (unsent === 1 ? " new answer" : " new answers") : mine && pendingSubmit(me) ? "Submit again" : "Submit answers";
   const line = $("submitLine"); line.replaceChildren();
   if (mine && mine.submittedAt) {
     if (r && String(r.readAt || "") >= String(mine.submittedAt)) line.append(el("span", "", "Claude took in your answers on " + when(r.readAt) + "."));
@@ -1265,6 +1279,7 @@ function renderSubmit() {
       else how = "The owner sees this and passes it on.";
       line.append(el("span", "", "Submitted on " + when(mine.submittedAt) + ". " + how));
     }
+    if (unsent) line.append(el("span", "", (unsent === 1 ? "1 answer since your last Submit isn't sent yet: Claude reads it" : unsent + " answers since your last Submit aren't sent yet: Claude reads them") + " after you submit."));
   }
   for (const [uid] of people) {
     if (uid === me) continue; const at = pendingSubmit(uid); if (!at) continue;
