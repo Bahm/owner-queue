@@ -381,6 +381,20 @@ YOU = re.compile(r"\byou(?:r|rs|rself|rselves)?\b", re.I)
 QUOTED_HTML = re.compile(r"<(q|blockquote)\b[^>]*>.*?</\1\s*>", re.I | re.S)
 
 
+PAGE_BUTTON = re.compile(r"<[a-z][^<>]*\sdata-(?:play|save|save-zip|save-join)\s*=", re.I)
+
+
+def lint_buttons(state, where, text, errors):
+    """A Play or Download button in For information or the status line did nothing at a click until 2.36.1, and the owner
+    was who found out (the god game's queue, 23 December 2026). A queue whose published page is older still needs the
+    wrapper that page looks for."""
+    text = str(text or "")
+    if PAGE_BUTTON.search(text) and not page_has(state, "buttons-anywhere") and not re.search(r"\bclass\s*=\s*[\"']?[^\"'>]*\bcontext\b", text, re.I):
+        errors.append(f"{where}: a Play or Download button, which this queue's published page runs only in a question or a panel: "
+                      "here a click would do nothing. Put the text inside <div class=\"context\">…</div>, which every page runs, "
+                      "or republish the page first (`queue.py render`, publish, `queue.py published`).")
+
+
 def lint_you(state, where, text, errors, allowed=False):
     """Everyone a queue is shared with reads its news, and each takes "you" as themselves; there "you" belongs only in a
     question with a `for`. The rule alone didn't hold: eight lines on one queue after it said "you" or "your", so `fyi`,
@@ -1036,6 +1050,7 @@ def cmd_config(a):
         lint_html("lede", a.lede, errors, warnings)
         lint_lede_length(a.lede, errors, warnings)
         lint_you(state, "lede", a.lede, errors, a.allow_you)
+        lint_buttons(state, "lede", a.lede, errors)
         warnings += owed_steps(state, [("lede", a.lede)])
         if not report(errors, warnings, checklist=False):
             die("Not written.")
@@ -1352,6 +1367,7 @@ def lede_arg(state, a, changed):
     lint_html("lede", lede, errors, warnings)
     lint_lede_length(lede, errors, warnings)
     lint_you(state, "lede", lede, errors, a.allow_you)
+    lint_buttons(state, "lede", lede, errors)
     warnings += owed_steps(state, [("lede", lede)], getattr(a, "also_items", ()))
     for where, text in config_texts({**state["config"], "lede": lede}):
         lint_path(where, text, errors, "Put the HTML itself in the panels file" if where.startswith("panel") else READ_IT)
@@ -1394,6 +1410,7 @@ def cmd_fyi(a):
     entry = {"at": stamp(t), "html": text}
     errors, warnings = lint_feed(entry)
     lint_you(state, "feed", text, errors, a.allow_you)
+    lint_buttons(state, "feed", text, errors)
     warnings += owed_steps(state, [("fyi", text)])
     if word_count(FOLDED.sub(" ", text)) > FYI_WARN:
         warnings.append(f"fyi: {word_count(FOLDED.sub(' ', text))} words show. Say what was done in one to three sentences, "

@@ -1,5 +1,5 @@
 <title>__QUEUE_TITLE__</title>
-<!-- owner-queue page features: reasked blocking details step-links -->
+<!-- owner-queue page features: reasked blocking details step-links buttons-anywhere -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -286,6 +286,13 @@ function isObj(v) { return Boolean(v) && typeof v === "object" && !Array.isArray
 function arr(v) { return Array.isArray(v) ? v : []; }
 // The records in a list, as the script's records() reads them: one null among a question's options blanked the whole queue.
 function records(v) { return arr(v).filter(isObj); }
+// Puts these nodes in the list, in this order, and moves only what must move: taking a node out of the page and back
+// loads its frames again, so a new question or entry restarted whatever was playing further down.
+function place(list, nodes) {
+  const want = new Set(nodes);
+  for (const old of [...list.children]) if (!want.has(old)) old.remove();
+  nodes.forEach((n, i) => { if (list.children[i] !== n) list.insertBefore(n, list.children[i] || null); });
+}
 function nowIso() { return new Date().toISOString(); }
 function setStatus(text, error) { $("status").textContent = text || ""; $("status").classList.toggle("is-error", Boolean(error)); }
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -1090,12 +1097,18 @@ function renderPanels() {
   view.root.hidden = !panels.length;
 }
 
+// Moving a card with the cursor in its note saves the note (its blur), and saving draws the page: a draw asked for
+// during a draw waits until that one is done, or the two move the same cards.
+let rendering = false, renderAgain = false;
 function render() {
   if (!loaded.items) return;
+  if (rendering) { renderAgain = true; return; }
   // A question arriving mid-note reorders the cards, and moving the card took the cursor out of the box (the review,
   // 22 December 2026): the box keeps focus and caret.
   const active = document.activeElement, caret = active && active.tagName === "TEXTAREA" ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
-  try { renderNow(); } finally {
+  rendering = true;
+  try { do { renderAgain = false; renderNow(); } while (renderAgain); } finally {
+    rendering = false;
     if (caret && active.isConnected && document.activeElement !== active) { active.focus({ preventScroll: true }); try { active.setSelectionRange(...caret); } catch (e) {} }
   }
 }
@@ -1119,16 +1132,13 @@ function renderNow() {
   for (const [key, list] of Object.entries(placed)) {
     const view = sectionViews.get(key);
     const nodes = list.map(([id, it]) => updateItem(id, it, key === "waiting" ? 0 : ranks.get(id), open.length));
-    const cur = [...view.list.children];
-    if (cur.length !== nodes.length || cur.some((n, i) => n !== nodes[i])) view.list.replaceChildren(...nodes);
+    place(view.list, nodes);
     view.count.textContent = String(list.length);
     view.root.hidden = key === "open" ? open.length > 0 && list.length === 0 : list.length === 0;
   }
   // Newest first, as For information: `order` is the time a question was closed.
   const doneList = all.filter(([, it]) => sectionOf(it) === "done").sort(([, a], [, b]) => (Number(b.order) || 0) - (Number(a.order) || 0));
-  const doneNodes = doneList.map(([id, it]) => updateItem(id, it, 0, 0));
-  const cur = [...$("done-list").children];
-  if (cur.length !== doneNodes.length || cur.some((n, i) => n !== doneNodes[i])) $("done-list").replaceChildren(...doneNodes);
+  place($("done-list"), doneList.map(([id, it]) => updateItem(id, it, 0, 0)));
   $("done-summary").textContent = "Done (" + doneList.length + ")";
   $("done-section").hidden = !doneList.length;
   for (const [id, v] of views) if (!items.has(id)) { v.root.remove(); views.delete(id); }
@@ -1228,12 +1238,17 @@ function renderFeed() {
   const keep = feedKept();
   const list = $("feed-list");
   if (!changedKey(feedKeys, "feed", keep.map(([fid, f]) => [fid, f.at, f.html]))) return;
-  list.replaceChildren(...keep.map(([fid, f]) => { const li = el("li"); li.id = "feed-" + fid; li.append(el("span", "stamp", when(f.at) + "  ")); const body = setHtml(el("span"), f.html); li.append(body); return li; }));
+  for (const fid of feedRows.keys()) if (!keep.some(([id]) => id === fid)) feedRows.delete(fid);
+  place(list, keep.map(([fid, f]) => {
+    let row = feedRows.get(fid); if (!row) feedRows.set(fid, row = { keys: {}, li: null });
+    if (changedKey(row, "entry", [f.at, f.html])) { row.li = el("li"); row.li.id = "feed-" + fid; row.li.append(el("span", "stamp", when(f.at) + "  "), setHtml(el("span"), f.html)); }
+    return row.li;
+  }));
   $("feed-empty").hidden = keep.length > 0;
   $("feed-count").textContent = String(keep.length);
   $("feed-section").hidden = false;
 }
-const feedKeys = { keys: {} };
+const feedKeys = { keys: {} }, feedRows = new Map();   // entry id -> its row, kept while the entry is the same
 
 // ---- Submit ----------------------------------------------------------------
 function unsafe() { return isObj(config.unsafe) ? config.unsafe : {}; }
@@ -1417,21 +1432,28 @@ function saveFailed(e, filename) {
   }[code] || (code ? "Downloading isn't available in this view." : "Couldn't download it: " + String((e && e.message) || "unknown error") + ".");
   return " " + words + (code ? " (" + code + ")" : "");
 }
+// These buttons work wherever Claude's HTML shows: a question, a panel, For information, the status line. Nothing a
+// person writes is HTML here, so none of theirs can be one. Only questions and panels ran them, and one under For
+// information did nothing at a click (the god game's queue, 23 December 2026).
+const players = new WeakMap();      // Play button -> the frame it opened
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest && ev.target.closest("[data-save], [data-save-zip], [data-save-join], [data-play]");
-  if (!b || !b.closest(".context, .panel")) return;
+  if (!b) return;
   ev.preventDefault();
   let note = b.nextElementSibling && b.nextElementSibling.classList.contains("save-note") ? b.nextElementSibling : null;
   if (!note) { note = el("span", "stamp save-note"); b.after(note); }
   const say = (t) => { note.textContent = t; };
   if (b.hasAttribute("data-play")) {
-    const src = relative(b.getAttribute("data-play")); if (!src) return;
-    let frame = b.parentElement.querySelector(".play-frame");
-    if (frame) { frame.remove(); b.textContent = b.dataset.label || "Play here"; return; }
+    const src = relative(b.getAttribute("data-play")); if (!src) { say(" This button names no file the page can open."); return; }
+    const open = players.get(b);
+    if (open) { open.remove(); players.delete(b); b.textContent = b.dataset.label || "Play here"; return; }
     b.dataset.label = b.textContent;
-    frame = el("div", "play-frame"); const iframe = document.createElement("iframe");
-    iframe.title = "Test build"; iframe.allow = "fullscreen; pointer-lock"; iframe.src = src; frame.append(iframe);
-    b.parentElement.append(frame); b.textContent = "Close"; iframe.focus(); return;
+    const frame = el("div", "play-frame"), iframe = document.createElement("iframe");
+    iframe.title = b.dataset.label || "Test build"; iframe.allow = "fullscreen; pointer-lock"; iframe.src = src; frame.append(iframe);
+    players.set(b, frame); b.parentElement.append(frame); b.textContent = "Close"; iframe.focus({ preventScroll: true });
+    // Opened by a button low on the screen, it was below the screen, as if nothing had happened.
+    const show = () => { frame.style.scrollMarginTop = ($("bar").offsetHeight + 12) + "px"; frame.scrollIntoView({ block: "nearest" }); };
+    show(); followResizes(show); return;
   }
   if (!downloads) { say(" Downloading isn't available in this view (no downloads here)."); return; }
   const zip = b.getAttribute("data-save-zip"), join = b.getAttribute("data-save-join"), path = relative(b.getAttribute("data-save"));
@@ -1449,13 +1471,13 @@ document.addEventListener("click", async (ev) => {
 });
 
 // ---- config ------------------------------------------------------------------
-const defaultLede = $("lede").innerHTML;
+const defaultLede = $("lede").innerHTML, ledeKeys = { keys: {} };
 const defaultFooter = $("footer").innerHTML;
 function applyConfig(next) {
   epoch++;
   config = isObj(next) ? next : {};
   $("eyebrow").textContent = config.eyebrow || ""; $("eyebrow").hidden = !config.eyebrow;
-  if (config.lede) setHtml($("lede"), config.lede); else $("lede").innerHTML = defaultLede;
+  if (changedKey(ledeKeys, "lede", config.lede || "")) { if (config.lede) setHtml($("lede"), config.lede); else $("lede").innerHTML = defaultLede; }
   if (Array.isArray(config.footer)) { $("footer").replaceChildren(...config.footer.map((t) => withCode(el("p"), t))); $("footer").hidden = !config.footer.length; }
   else { $("footer").innerHTML = defaultFooter; $("footer").hidden = false; }
   if (config.owner) subscribeAnswers(config.owner);

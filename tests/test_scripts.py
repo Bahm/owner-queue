@@ -1006,6 +1006,22 @@ class QueueScript(unittest.TestCase):
             r = self.run_q(*args, ok=None)
             self.assertNotIn("Traceback", r.stderr + r.stdout, args)
 
+    def test_a_button_an_older_page_would_not_run(self):
+        """A Play button in an fyi showed on the page and did nothing at a click (the god game's queue, 23 December 2026)."""
+        self.init()
+        button = '<p>Two clips: <button data-play="v/a.html">Play</button></p>'
+        self.run_q("fyi", "t", button)   # today's page runs it
+        self.run_q("config", "t", "--lede", button)
+        state = self.tmp / "owner-queue/t/state.json"
+        s = json.loads(state.read_text(encoding="utf-8")); s["publishedTemplate"] = "000000000000"; state.write_text(json.dumps(s))   # an older page
+        for tag in (button, button.replace("data-play", "data-save"), button.replace('data-play="v/a.html"', 'data-save-zip="a.zip" data-files="v/a.png"')):
+            for args in (("fyi", "t", tag), ("config", "t", "--lede", tag), ("close", "t", "G1", "--outcome", "Done.", "--version", "1", "--lede", tag)):
+                r = self.run_q(*args, ok=False)
+                self.assertIn("a click would do nothing", r.stdout, args)
+                self.assertEqual(self.writes(r), [])
+        self.run_q("fyi", "t", f'<div class="context">{button}</div>')   # the wrapper an older page looks for
+        self.run_q("fyi", "t", "The `data-play` button works now.")
+
     def test_lint_reads_links_as_a_browser_does(self):
         """A tab written as &#9; hid javascript: from lint, and the page ran it; "/\\evil.example" framed another site
         (the review, 22 December 2026)."""

@@ -1019,6 +1019,91 @@ class PageTest(unittest.TestCase):
         p.click("text=Bad")
         self.assertEqual(p.locator(".play-frame iframe").count(), 1)
 
+    def test_buttons_work_wherever_claude_writes_them(self):
+        """A Play or Download button under For information showed, and a click did nothing and said nothing: the owner's
+        "The video buttons under For information don't work" (the god game's queue, 23 December 2026)."""
+        button = '<p>A clip. <button data-play="game/build.html">Play it</button> <button data-save="game/none.txt">Save it</button></p>'
+        data = seed()
+        data["feed/f1"]["html"] = data["config/page"]["lede"] = data["items/g2"]["context"] = data["items/g2"]["details"] = button
+        p = self.open(data, cfg={"downloads": True})
+        for spot in ("#feed-f1", "#lede", "#item-g2 .context", "#item-g2 .more"):
+            box = p.locator(spot).first
+            if spot.endswith(".more"): box.locator("summary").click()
+            box.locator("button", has_text="Play it").click()
+            self.assertEqual(box.locator(".play-frame iframe").count(), 1, spot + " plays")
+            box.locator("button", has_text="Close").click()
+            self.assertEqual(box.locator(".play-frame iframe").count(), 0, spot + " closes")
+            box.locator("button", has_text="Save it").click(); self.settle()
+            box.locator(".save-note", has_text="Couldn't download it").wait_for(timeout=3000)
+
+    def test_a_player_stays_open_when_the_page_updates(self):
+        """Every new entry drew the whole list again, and any change to the settings drew the status line again, so
+        what was playing there closed, and a section opened there shut."""
+        play = '<p><button data-play="game/build.html">Play it</button></p><details><summary>More</summary><p>The rest.</p></details>'
+        data = seed()
+        data["feed/f1"]["html"] = data["config/page"]["lede"] = play
+        p = self.open(data)
+        for spot in ("#feed-f1", "#lede"):
+            p.locator(spot + " button").click()
+            p.locator(spot + " summary").click()
+            p.evaluate("(s) => { document.querySelector(s + ' iframe').contentWindow.__playing = true; }", spot)
+        p.evaluate("""([a, b]) => { window.__mock.set('feed/f9', a); window.__mock.set('config/page', b); }""",
+                   [{"at": iso(0), "html": "One more entry."}, {**data["config/page"], "eyebrow": "changed"}])
+        p.locator("#feed-f9").wait_for(timeout=3000); self.settle()
+        self.assertEqual(p.locator("#feed-list > li").evaluate_all("(l) => l.map((e) => e.id)"), ["feed-f9", "feed-f3", "feed-f1"], "newest first")
+        self.assertIn("changed", p.locator("#eyebrow").text_content())
+        for spot in ("#feed-f1", "#lede"):
+            self.assertTrue(p.evaluate("(s) => Boolean(document.querySelector(s + ' iframe')?.contentWindow.__playing)", spot), spot + " still plays, not loaded again")
+            self.assertTrue(p.locator(spot + " details p").is_visible(), spot + " section still open")
+        p.evaluate("""([a, b]) => { window.__mock.set('feed/f1', a); window.__mock.set('config/page', b); }""",
+                   [{**data["feed/f1"], "html": "Rewritten."}, {**data["config/page"], "lede": "Rewritten too."}])
+        self.settle()
+        self.assertIn("Rewritten.", self.text("#feed-f1")); self.assertEqual(self.text("#lede"), "Rewritten too.")
+
+    def test_a_player_in_a_question_stays_open_when_another_arrives(self):
+        """A question arriving in its section took every question there out and back, which loaded the player again."""
+        data = seed()
+        data["items/g4"]["context"] = '<p><button data-play="game/build.html">Play it</button></p>'
+        p = self.open(data)
+        p.click("#item-g4 .context button")
+        p.evaluate("() => { document.querySelector('#item-g4 iframe').contentWindow.__playing = true; }")
+        p.evaluate("([a, b]) => { window.__mock.set('items/g8', a); window.__mock.set('items/g9', b); }",
+                   [decision("G8", 3.5, iso(1)), decision("G9", 4.5, iso(1))])
+        p.locator("#item-g9").wait_for(timeout=3000); self.settle()
+        self.assertEqual(p.locator("#section-open .item .ref").all_inner_texts(), ["G8", "G4", "G9"])
+        self.assertTrue(p.evaluate("Boolean(document.querySelector('#item-g4 iframe')?.contentWindow.__playing)"), "still plays, not loaded again")
+
+    def test_two_play_buttons_side_by_side(self):
+        """The second button of a paragraph closed the first one's player, left it saying Close, and lost its own words."""
+        data = seed()
+        data["feed/f1"]["html"] = '<p><button data-play="game/a.html">Before</button> <button data-play="game/b.html">After</button></p>'
+        p = self.open(data)
+        entry, src = p.locator("#feed-f1"), lambda: [u.rsplit("/", 1)[1] for u in p.locator("#feed-f1 iframe").evaluate_all("(l) => l.map((f) => f.src)")]
+        before, after = entry.locator("button").nth(0), entry.locator("button").nth(1)
+        before.click(); self.assertEqual(src(), ["a.html"])
+        after.click(); self.assertEqual(sorted(src()), ["a.html", "b.html"], "each opens its own")
+        before.click(); self.assertEqual(src(), ["b.html"], "and closes its own")
+        self.assertEqual([before.inner_text(), after.inner_text()], ["Before", "Close"])
+        after.click(); self.assertEqual(src(), [])
+        self.assertEqual(after.inner_text(), "After")
+
+    def test_a_player_opens_in_view(self):
+        """From a button low on the screen the player opened below it, so it looked as if nothing had happened."""
+        data = seed()
+        data["feed/f1"]["html"] = '<p><button data-play="game/build.html">Play it</button></p>'
+        for i in range(60): data[f"feed/x{i}"] = {"at": iso(600 + i), "html": "An older entry."}
+        for size in ({}, {"width": 390, "height": 780, "touch": True}):
+            p = self.open(data, **size)
+            for _ in range(3):   # the box stuck at the bottom goes as its own place comes into view, which moves the rest
+                p.evaluate("() => { const r = document.querySelector('#feed-f1 button').getBoundingClientRect(); scrollBy(0, r.bottom - innerHeight + 12); }")
+                self.still()
+            self.assertGreater(p.evaluate("innerHeight - document.querySelector('#feed-f1 button').getBoundingClientRect().bottom"), 0)
+            p.evaluate("document.querySelector('#feed-f1 button').click()"); self.still()
+            top, bottom, room = p.evaluate("""() => { const r = document.querySelector('.play-frame').getBoundingClientRect();
+              return [r.top - document.querySelector('#bar').getBoundingClientRect().bottom, r.bottom, innerHeight]; }""")
+            self.assertGreaterEqual(top, -1, size); self.assertLessEqual(bottom, room + 1, size)
+            self.ctx.close()
+
     def test_play_links_are_read_as_the_browser_reads_them(self):
         """A tab written as &#9; let javascript: past the check and the click ran it; "/\\evil.example" framed another
         site (the review, 22 December 2026)."""
