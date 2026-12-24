@@ -1229,6 +1229,53 @@ class QueueScript(unittest.TestCase):
         self.assertIn("version 4", self.run_q("item", "t", "g1").stdout, "the newest listing by default")
         self.assertIn("not in the listing", self.run_q("item", "t", "G9", ok=False).stdout + self.run_q("item", "t", "G9", ok=False).stderr)
 
+    def test_item_gives_no_version_the_store_would_refuse(self):
+        # Asking a question again after its note: `item` gave the listing's version, from before take-in's own write, so the
+        # store would have refused the re-ask (a blind test, 23 December 2026).
+        self.init()
+        q = lambda ref, version, **more: (ref.lower(), {**GOOD, "ref": ref, "askedAt": iso(60), **more}, version)
+        def listing(name, *items):
+            return self.listing_of(self.tmp / name, {
+                "items": items, "receipts": [], "people": [("u_owner", {"submittedAt": iso(5)}, 2), ("u_des", {"submittedAt": iso(5)}, 3)],
+                "people/u_owner/answers": [("g1", {"choice": "", "note": "Livelier", "at": iso(30)}, 1)],
+                "people/u_des/answers": [("g2", {"choice": "", "note": "Why so steep?", "at": iso(30)}, 1)]})
+        item = lambda ref, *more: self.run_q("item", "t", ref, *more).stdout
+        written = "It was written since that listing: N is the version the last write to it returned"
+        def fresh(ref, version, *more):
+            out = item(ref, *more)
+            self.assertIn(f"--version {version}`", out)
+            self.assertNotIn("since that listing", out)
+            self.assertNotIn("after that listing", out)
+        d = listing("one", q("G1", 4), q("G2", 5, **{"for": "owner"}), q("G3", 7), q("G4", 8))
+        self.run_q("answers", "t", d)
+        fresh("G1", 4)
+        self.run_q("take-in", "t", d)
+        self.run_q("answers", "t", d)   # as take-in says to
+        self.run_q("wait", "t", "G4", "--version", "8")
+        for ref in ("G1", "G2", "G4"):   # closed, only marked as read, scheduled
+            out = item(ref)
+            self.assertIn("as stored, written to", out)
+            self.assertIn(written, out)
+            self.assertIn("--version N`", out)
+        fresh("G3", 7)
+        # Asked again or edited, the listing's text is the old one: the old version makes the store refuse it, and `item` says
+        # so. take-in run again on that listing doesn't change that.
+        self.run_q("ask", "t", self.item_file({**GOOD, "ref": "G1"}), "--version", "5", "--reask", "--answers", d, "--reply", "It is now.")
+        self.run_q("ask", "t", self.item_file({**GOOD, "ref": "G2", "for": "owner", "ask": "How steep?"}), "--version", "6")
+        self.run_q("take-in", "t", d, "--reply", "G2=It follows the river.", "--pins", "G2=7")
+        for ref, version in (("G1", 4), ("G2", 5)):
+            out = item(ref)
+            self.assertIn("this text may be the old one: list `items` again first", out)
+            self.assertIn(f"--version {version}`", out)
+            self.assertNotIn(written, out)
+        self.assertIn(written, item("G4"))
+        time.sleep(0.05)
+        e = listing("two", q("G1", 9), q("G2", 8), q("G4", 9))   # listed again: whatever was written is in it
+        fresh("G4", 9, "--listing", e)
+        self.run_q("answers", "t", e)
+        fresh("G1", 9)
+        self.assertIn(written, item("G4", "--listing", d), "the older listing, named")
+
     def test_status_shows_the_line_and_the_open_questions(self):
         # "Read the line before saying it holds" and "re-rank at every report", with no command that showed either:
         # sessions read the stored records instead (blind test, 22 December 2026).

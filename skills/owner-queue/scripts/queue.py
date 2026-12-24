@@ -2331,10 +2331,19 @@ def cmd_item(a):
     folder.mkdir(parents=True, exist_ok=True)
     f = folder / f"{item_id}.json"
     f.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    version = read_versions(root, "items").get(item_id)
-    print(f"{out['ref']} as stored{f', version {version}' if version else ''}, written to {f}. Edit it there, then "
-          f"`queue.py ask {a.slug} {f} --version {version or 'N'}` (with --reask to ask it again). The file is the whole "
-          "question: a field taken out is removed.")
+    # What this machine wrote since the listing was made. take-in, close and wait leave the text above as listed but not its
+    # version, so the store refused the one given; an ask replaced the text, and the old version keeps it from coming back.
+    since, sent = listing_time(root), cache_root() / a.slug / "out"
+    wrote = [d.name.split("-", 1)[1] for d in (sent.iterdir() if sent.is_dir() else [])
+             if (out_time(d) or since) > since and (d / "items" / f"{item_id}.json").is_file()]
+    asked = f"ask-{item_id}" in wrote
+    version = read_versions(root, "items").get(item_id) if asked or not wrote else None
+    print(f"{out['ref']} as stored{f', version {version}' if version else ''}, written to {f}. " +
+          ("It was asked or edited after that listing, so this text may be the old one: list `items` again first. " if asked else
+           "It was written since that listing: N is the version the last write to it returned (the listing's, if that batch was "
+           "never sent). " if wrote else "") +
+          f"Edit it there, then `queue.py ask {a.slug} {f} --version {version or 'N'}` (with --reask to ask it again). The file is "
+          "the whole question: a field taken out is removed.")
 
 
 def cmd_capabilities(a):
