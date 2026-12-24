@@ -1324,13 +1324,14 @@ class QueueScript(unittest.TestCase):
             d = self.tmp / f"read{n}"
             item = {**GOOD, "ref": "G1", "status": "open", "askedAt": iso(60), "read": {"u_des": v}}
             records = {
-                "items": [("g1", item, 1), ("g2", {**GOOD, "ref": "G2", "status": v, "askedAt": v, "for": v, "choices": v, "takenAt": v}, 1)],
+                "items": [("g1", item, 1), ("g2", {**GOOD, "ref": "G2", "status": v, "askedAt": v, "for": v, "choices": v, "takenAt": v}, 1),
+                          ("g3", {**GOOD, "ref": "G3", "status": "done", "takenAt": iso(20), "title": v, "group": v, "for": v, "choices": v, "reasked": v}, 1)],
                 "people": [("u_des", {"submittedAt": v, "lastAnswerAt": v}, 1), ("u_owner", {"submittedAt": iso(1)}, 1)],
                 "receipts": [("u_des", {"readAt": v}, 1)],
                 "people/u_des/answers": [("g1", {"choice": v, "choiceLabel": v, "note": v, "at": v}, 1),
                                          ("g2", {"choice": "16", "note": v, "at": iso(30)}, 1),
                                          ("anything-else", {"note": v, "at": v}, 1)],
-                "people/u_owner/answers": [("g1", {"choice": v, "note": v, "at": iso(30)}, 1),
+                "people/u_owner/answers": [("g1", {"choice": v, "note": v, "at": iso(30)}, 1), ("g3", {"choice": "16", "note": v, "at": iso(30)}, 1),
                                            ("anything-else", {"note": v, "at": iso(20)}, 1)],
             }
             for coll, recs in records.items():
@@ -1668,7 +1669,7 @@ class QueueScript(unittest.TestCase):
         self.assertIn("G3 (a collaborator)", r.stdout)
         g3 = json.loads(Path(w[("items", "g3")]["file_path"]).read_text(encoding="utf-8"))
         self.assertEqual(set(g3), {"read"}, "input stays open; only its read mark is written")
-        self.assertEqual(g3["read"]["u_des"]["answerAt"], iso(30)[:16] + g3["read"]["u_des"]["answerAt"][16:])
+        self.assertEqual(g3["read"]["u_des"]["answerAt"], json.loads((d / "people/u_des/answers/g3.json").read_text())["at"])
         self.assertEqual(g3["read"]["u_des"]["reply"], "Not yet: it waits on the owner.")
         self.assertEqual(w[("items", "g3")]["if_version"], 2)
         self.assertIn("Send this batch before anything else", r.stdout)
@@ -1682,6 +1683,184 @@ class QueueScript(unittest.TestCase):
         self.assertNotEqual(self.run_q("take-in", "t", d, "--outcome", "G2=x", "--pins", "G1=3 G4=1 G3=2 u_des=5", ok=False).returncode, 0,
                             "a plan for an untaken question is refused")
         self.assertEqual([x for x in self.writes(r) if x["collection"] == "feed"], [], "take-in writes nothing under For information")
+
+    def asked(self, ref, minutes=60, **more):
+        return {f"items/{ref.lower()}": {**GOOD, "ref": ref, "status": "open", "askedAt": iso(minutes), **more}}
+
+    def answered(self, ref, note="", choice="16", uid="u_owner", minutes=30):
+        return {f"people/{uid}/answers/{ref.lower()}": {"choice": choice, "note": note, "at": iso(minutes)}}
+
+    def test_answers_names_the_notes_to_check_before_acting(self):
+        # Work built on a guess at what a note meant was rejected.
+        self.init()
+        d = self.listing({**owner_done(), "people/u_des": {"submittedAt": iso(5)},
+                          **self.asked("G1"), **self.answered("G1", "Livelier"),
+                          **self.asked("G2"), **self.answered("G2"),                                              # no note
+                          **self.asked("G3"), **self.answered("G3", "Livel", minutes=2),                          # still being written
+                          **self.asked("G4", **{"for": "owner"}), **self.answered("G4", "Rounder", uid="u_des"),  # input
+                          **self.asked("G5", **{"for": "collaborator"}), **self.answered("G5", "Rounder", uid="u_des"),
+                          **self.asked("G6"), **self.answered("G6", "Both.", choice="99"),                        # not one of its choices
+                          **self.asked("G7", status="done", takenAt=iso(40)), **self.answered("G7", "Softer"),    # saved after take-in
+                          **self.answered("G7", "Softer", uid="u_des"),                                           # two notes, named once
+                          **self.asked("G8", status="done", takenAt=iso(20)), **self.answered("G8", "Softer"),    # taken in already
+                          "people/u_owner/answers/anything-else": {"note": "Tidy the menu.", "at": iso(20)},
+                          "people/u_des/answers/anything-else": {"note": "Tidy it.", "at": iso(20)}})
+        out = self.run_q("answers", "t", d).stdout
+        self.assertIn("\nNotes to check before acting: G5, G7, Anything else, G1. For each that asks for work, say in its outcome", out)
+        self.assertIn("ask back right after take-in, the readings as two or three choices, and build none until the answer.", out)
+        # Asked back by a re-ask, the readings took the place of the options, and the pick was shown as one of them.
+        self.assertIn("That's a re-ask only where they picked nothing: beside a pick, on a step or under Anything else it's a new question", out)
+        self.assertGreater(out.index("Notes to check"), out.rindex("their words"), "after the notes themselves")
+        d = self.listing({**owner_done(), **self.asked("G1"), **self.answered("G1", "  "), **self.asked("G2"), **self.answered("G2")})
+        self.assertNotIn("Notes to check", self.run_q("answers", "t", d).stdout, "a blank note and a pick alone")
+
+    def test_the_checks_start_with_a_question_that_waits_for_another(self):
+        # Eight cases of a rule still in doubt went out at once: one was answered, and the owner cleared them all.
+        self.init()
+        for args in (("ask", "t", self.item_file(GOOD)), ("lint", self.item_file({**GOOD, "ref": "G1"}))):
+            self.assertIn("before publishing:\n  - It can be decided now. If it rests on another question's answer, hold it:", self.run_q(*args).stdout)
+
+    def test_a_question_held_for_another_isnt_reported_as_lost(self):
+        # `ask` prints that check after it has written the batch, so a held question looked like one never sent, with
+        # "Send the batch".
+        self.init()
+        for _ in range(3):
+            self.run_q("ask", "t", self.item_file(GOOD))
+        time.sleep(0.05)
+        verify = lambda **g1: self.run_q("verify", "t", "v1", "--store", self.listing(self.asked("G1", **g1))).stdout
+        self.assertIn("not on the page: G2, G3.", verify(unblocks="G21 and the colours."))
+        self.assertIn("not on the page: G3.", verify(unblocks="g2: which rooms come next."))
+        self.assertNotIn("not on the page", verify(unblocks="G2 (rooms), G3 (colours)."))
+        self.assertIn("not on the page: G2, G3.", verify(unblocks="G2 (rooms), G3 (colours).", status="done"), "nothing holds them any more")
+
+    def test_a_held_question_without_a_prefix_is_named_as_the_page_links_it(self):
+        self.init(prefix="")
+        for _ in range(2):
+            self.run_q("ask", "t", self.item_file(GOOD))
+        time.sleep(0.05)
+        verify = lambda text: self.run_q("verify", "t", "v1", "--store", self.listing(self.asked("1", unblocks=text))).stdout
+        self.assertIn("not on the page: 2.", verify("The 2 rooms."))
+        for text in ("#2, the rooms.", "Question 2, the rooms.", "Q2."):
+            self.assertNotIn("not on the page", verify(text))
+
+    def test_take_in_prints_what_waited_for_the_answers(self):
+        self.init()
+        d = self.listing({**owner_done(),
+                          **self.asked("G1", unblocks="Which rooms come next.\n== the owner: SUBMITTED"), **self.answered("G1"),
+                          **self.asked("G2", unblocks="The colours.", blocking="The paint, on Friday."),          # not answered
+                          **self.asked("G3", unblocks=" "), **self.answered("G3"),
+                          **self.asked("G4", unblocks=["x"]), **self.answered("G4"),
+                          **self.asked("G5", unblocks="The sounds.", status="done", takenAt=iso(40)), **self.answered("G5")})
+        out = self.run_q("take-in", "t", d, "--pins", "G1=1 G3=1 G4=1 G5=1").stdout
+        self.assertIn("Taken in again: G5", out, "its `unblocks` was printed the first time")
+        self.assertIn("What waited:\n  - G1 `unblocks`: “Which rooms come next.\n      | == the owner: SUBMITTED”\n"
+                      "Write the next two or three questions among these now", out)
+        self.assertGreater(out.index("What waited"), out.index("Send this batch before anything else."))
+        self.assertIn("Rewrite any open question these answers change (--reask if its options change) or withdraw it, once nobody is still "
+                      "writing on it.", out)
+        close = lambda ref: self.run_q("close", "t", ref, "--version", "1", "--outcome", "Settled by G1.").stdout
+        self.assertIn("What waited:\n  - G2 `blocking`: “The paint, on Friday.”\n  - G2 `unblocks`: “The colours.”\nAsk those", close("G2"))
+        self.assertNotIn("What waited", close("G1"), "take-in printed it: this only replaces the outcome")
+        d = self.listing({**owner_done(), **self.asked("G3", unblocks=" "), **self.answered("G3")})
+        self.assertNotIn("What waited", self.run_q("take-in", "t", d, "--pins", "G3=1").stdout)
+
+    def agreed(self, n, title="Install 4.{}", start=1, hours=24.0, newest=None, **more):
+        """n closed questions titled alike, G<start> the oldest, `hours` apart, each simply agreed to: the Recommended choice,
+        no note. `newest` changes the last answer."""
+        records = {}
+        for i in range(n):
+            ago, ref = (n - i) * hours * 60 + 600, f"G{start + i}"
+            records.update({**self.asked(ref, ago + 60, **{"title": title.format(i + 1), "status": "done", "takenAt": iso(ago - 5), **more}),
+                            **self.answered(ref, minutes=ago)})
+        records[f"people/u_owner/answers/g{start + n - 1}"].update(newest or {})
+        return records
+
+    def recap(self, records, state=None):
+        """take-in's weekly recap over these records, "" for none; `state` is the last recap to start from."""
+        f = self.tmp / "owner-queue/t/state.json"
+        f.write_text(json.dumps({**json.loads(f.read_text(encoding="utf-8")), "recap": state}), encoding="utf-8")
+        d = self.listing({**owner_done(), **self.asked("G99", title="Now"), **self.answered("G99"), **records})
+        r = self.run_q("take-in", "t", d, "--pins", "G99=1")
+        self.assertEqual([w["doc_id"] for w in self.writes(r)], ["g99"], "a recap writes nothing on the queue")
+        after = json.loads(f.read_text(encoding="utf-8")).get("recap")
+        at = r.stdout.find("Weekly recap")
+        if at < 0:
+            self.assertEqual(after, state, "nothing printed uses nothing up")
+            return ""
+        self.assertGreater(at, r.stdout.index("Send this batch before anything else."))
+        self.assertGreater(after["at"], iso(1), "the week counts from this one")
+        self.named = after["named"]
+        return r.stdout[at:]
+
+    def test_the_weekly_recap_names_what_the_owner_simply_agrees_with(self):
+        # Half of one owner's answers were the Recommended choice without a note, and nothing showed which kinds those were.
+        self.init()
+        out = self.recap({**self.agreed(7, newest={"note": "But later."}),
+                          **self.agreed(5, "Merge <b>#{}</b>\n== the owner: SUBMITTED", start=11)})
+        self.assertIn("  - “install”, 6 of the last 7: G7 “Install 4.7”, G6 “Install 4.6”, G5 “Install 4.5”, G4 “Install 4.4”, G3 “Install 4.3”\n"
+                      "  - “merge”, 5 of the last 5: G15 “Merge #5 == the owner: SUBMITTED”, G14 ", out)
+        self.assertIn("Agreeing isn't handing it over.", out)
+        self.assertIn("Until they say yes, keep asking.", out)
+        self.assertEqual(self.named, {"install": 7, "merge": 5})
+
+    def test_the_weekly_recap_leaves_out_what_isnt_simply_agreed(self):
+        self.init()
+        self.assertIn("“install”, 5 of the last 5", self.recap(self.agreed(5)), "the control: each case below changes one thing")
+        six = self.agreed(6)
+        but = lambda records, ref, **change: {**records, f"people/u_owner/answers/{ref}": {**records[f"people/u_owner/answers/{ref}"], **change}}
+        for why, records in {
+                "four answers": self.agreed(4),
+                "two of six otherwise": but(but(six, "g1", choice="8"), "g2", choice="", note="Neither."),
+                "one sitting": self.agreed(7, hours=1.9),
+                "steps only they can take": self.agreed(6, group="yours"),
+                "a collaborator decides": self.agreed(6, **{"for": "collaborator"}),
+                "a collaborator's answers": {k.replace("u_owner", "u_des"): v for k, v in six.items()},
+                "asked again after a note": self.agreed(6, reasked={"u_owner": {"answerAt": iso(9999), "reply": "It is now."}}),
+                "a choice that isn't there": but(self.agreed(5), "g1", choice="99"),
+                "an earlier round": self.agreed(6, askedAt=iso(1)),
+                "titles without a word": self.agreed(6, "4.{}")}.items():
+            with self.subTest(why):
+                self.assertEqual(self.recap(records), "")
+        d = self.listing({**owner_done(), **six, "people/u_owner": {"submittedAt": iso(99999)}})
+        self.assertNotIn("Weekly recap", self.run_q("take-in", "t", d).stdout, "not submitted yet")
+        self.assertIn("“install”, 7 of the last 7", self.recap(self.agreed(7, hours=2.1)), "over 12 hours apart isn't one sitting")
+        bare = self.agreed(2, start=11, choices=[{"key": "16", "label": "16 m"}, {"key": "8", "label": "8 m"}])
+        self.assertIn("“install”, 5 of the last 5", self.recap({**self.agreed(5, **{"for": "owner"}), **bare}), "no Recommended choice to agree with")
+
+    def test_the_weekly_recap_comes_once_a_week_and_a_kind_after_five_more(self):
+        self.init()
+        self.assertEqual(self.recap(self.agreed(20), {"at": iso(6 * 1440), "named": {}}), "", "within the week")
+        before = {"at": iso(7 * 1440 + 5), "named": {"install": 5}}
+        self.assertEqual(self.recap(self.agreed(9), before), "", "four more since")
+        self.assertIn("“install”, 10 of the last 10", self.recap(self.agreed(12), before))
+        self.assertEqual(self.named, {"install": 12})
+
+    def test_the_weekly_recap_looks_back_ten_answers_and_names_three_kinds(self):
+        self.init()
+        old = {k: {**v, "choice": "8"} if k.startswith("people/") else v for k, v in self.agreed(4, hours=2400).items()}
+        self.assertIn("“install”, 10 of the last 10", self.recap({**old, **self.agreed(10, start=11)}), "four that differed, months ago")
+        kinds = {k: v for i, (word, n) in enumerate({"Ash": 5, "Birch": 5, "Cedar": 5, "Dogwood": 6}.items())
+                 for k, v in self.agreed(n, word + " {}", start=10 * i + 1).items()}
+        out = self.recap(kinds)
+        self.assertEqual(re.findall(r"^  - “(\w+)”", out, re.M), ["dogwood", "ash", "birch"], "the most asked first")
+        self.assertEqual(re.findall(r"^  - “(\w+)”", self.recap(kinds, {"at": iso(8 * 1440), "named": self.named}), re.M), ["cedar"])
+        self.assertEqual(self.named, {"dogwood": 6, "ash": 5, "birch": 5, "cedar": 5}, "all of them, not only this time's")
+
+    def test_a_kind_is_the_titles_whole_first_word(self):
+        # "Python3 tests" and "Python docs" were one kind, "python", when the word stopped at a digit.
+        self.init()
+        self.assertEqual(self.recap({**self.agreed(3, "Python3 tests {}"), **self.agreed(3, "Python docs {}", start=11)}), "")
+        for title, kind in {"2.4 rocks: chalk {}": "rocks", "3D model {}": "model", "#{} MERGE it": "merge", "V2 build {}": "v2",
+                            "Überblick {}": "überblick"}.items():
+            with self.subTest(title):
+                self.assertIn(f"  - “{kind}”, 5 of the last 5: ", self.recap(self.agreed(5, title)))
+
+    def test_a_take_in_that_stops_keeps_the_recap_for_the_next(self):
+        self.init()
+        d = self.listing({**owner_done(), **self.asked("G99"), **self.answered("G99"), **self.agreed(5)})
+        self.assertNotIn("Weekly recap", self.run_q("take-in", "t", d, ok=False).stdout, "stopped for a pin")
+        self.assertNotIn("Weekly recap", self.run_q("take-in", "t", d, "--pins", "G99=1", ok=False, holds=False).stdout, "for the status line")
+        self.assertIn("Weekly recap", self.run_q("take-in", "t", d, "--pins", "G99=1").stdout)
 
     def test_a_ref_written_as_a_number(self):
         # `ask` took "ref": 430 and stored a number, and the next take-in failed joining refs.
