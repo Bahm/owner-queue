@@ -158,7 +158,7 @@ SKILL.md keeps the rules that need judgment; the script prints the rest when it 
 - An answer still being written is listed by question only, and `take-in` leaves it, Anything else included.
 - `take-in` stops if `people` wasn't listed. The store takes a write to an existing record only pinned to its version: a listing saved with `listed` carries them. For an ArtifactData listing give `--pins "<ref>=<version> receipts/<uid>=<version> …"` and `--free <uid>=<version>`; an empty collection leaves no folder there, so pin `receipts/<uid>=new` when it found none. A receipt's pin is the version of `receipts/<uid>`, never of `people/<uid>`. Without a pin it needs, `take-in` says which.
 - `take-in` closes every answered question (the page shows the answers on it), clears each "Anything else" pinned to the version the listing showed, so nothing typed since is lost, and writes nothing under For information: each sender sees "Claude took in your answers on …". An answer to a question `for` someone else is marked read on the page ("Claude read your note on …; the owner decides this one"), with the reply right under it. An answer to a Scheduled question is taken in like any other.
-- `close` refuses a question that the newest listing on this machine (the last `answers` or `take-in` folder) shows with an answer to take in, and names them all; so does `wait`.
+- `close` refuses a question that the newest listing on this machine (the last `answers` or `take-in` folder) shows with an answer to take in, and names them all; so does `wait`. `close` also refuses one with an answer its writer hasn't submitted yet.
 
 ### Writing a question
 

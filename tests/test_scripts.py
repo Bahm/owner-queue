@@ -892,6 +892,26 @@ class QueueScript(unittest.TestCase):
         r = self.run_q("wait", "t", "G1", "--version", "1", ok=False)
         self.assertIn("G1 has an answer to take in", r.stderr, "Scheduled, take-in skips it: its answer would never be read")
 
+    def test_close_leaves_a_question_someone_is_still_writing_on(self):
+        # Withdrawn while the owner had a note on it they hadn't submitted: after their Submit that note counted as an old
+        # answer, so nothing listed it, and their receipt said it was taken in.
+        self.init()
+        close = lambda ref, ok=True: self.run_q("close", "t", ref, "--version", "1", "--outcome", "Withdrawn.", ok=ok)
+        q = lambda ref, **more: {f"items/{ref.lower()}": {**GOOD, "ref": ref, "status": "open", "askedAt": iso(60), **more}}
+        note = lambda uid, ref, at, text="Keep the doors red.": {f"people/{uid}/answers/{ref}": {"choice": "", "note": text, "at": iso(at)}}
+        records = {**owner_done(), "people/u_des": {"submittedAt": iso(5)}, **q("G1"), **note("u_owner", "g1", 0.5),
+                   **q("G2"), **note("u_owner", "g2", 0.5, " "), **q("G3", **{"for": "owner"}), **note("u_des", "g3", 0.5),
+                   **q("G4"), **note("u_owner", "g4", 90)}
+        self.run_q("answers", "t", self.listing(records))
+        r = close("G1", ok=False)
+        self.assertIn("G1 has an answer its writer hasn't submitted yet", r.stderr)
+        self.assertEqual(self.writes(r), [])
+        for ref, why in {"G2": "a blank note", "G3": "input, as when it's submitted", "G4": "an earlier round's"}.items():
+            self.assertEqual(len(self.writes(close(ref))), 1, why)
+        self.assertEqual(len(self.writes(self.run_q("wait", "t", "G1", "--version", "1"))), 1, "Scheduled, it's still taken in")
+        self.run_q("answers", "t", self.listing({**records, "people/u_owner": {"submittedAt": iso(0)}}))
+        self.assertIn("G1 has an answer to take in", close("G1", ok=False).stderr, "once they submit")
+
     def test_a_text_that_is_only_a_path(self):
         # `config --lede @FILE` stored the reference as given, and the status line showed
         # the path for a day. --lede and --eyebrow read @FILE now, and no text the page shows may be only a file's name.

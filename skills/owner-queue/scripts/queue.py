@@ -1351,7 +1351,8 @@ def reading_load(state, a, new, doc_id, item, errors, warnings):
 def left_to_take_in(state, a, doc_id, verb):
     """An answered question is closed by take-in, all of them at once: closed one at a time by hand, one was left open
     with its answer unread three times on one queue. Scheduled,
-    take-in skips it, so its answer would never be read. Refuses, or returns a note when there's no listing to check."""
+    take-in skips it, so its answer would never be read. Closed while someone is still writing on it, their answer would be
+    an old one when they submit, and nobody would read it. Refuses, or returns a note when there's no listing to check."""
     seen = unread_in_listing(state)
     if not seen:
         return (f"No listing of this queue on this machine yet, so {verb} couldn't check {a.id} for an answer: one with an "
@@ -1360,6 +1361,9 @@ def left_to_take_in(state, a, doc_id, verb):
         die(f"{a.id} has an answer to take in, in the listing at {seen[0]}. take-in closes it with that answer, a receipt "
             f"for whoever sent it and your --outcome. Waiting there to be taken in: {', '.join(seen[1])}. Run queue.py "
             f"take-in {a.slug} {seen[0]} (it says which pins it needs); if it was taken in since, list the queue again. Not written.")
+    if verb == "close" and doc_id in seen[2]:
+        die(f"{a.id} has an answer its writer hasn't submitted yet, in the listing at {seen[0]}. Closed now, it would never be "
+            "read. After their Submit, take-in closes it with that answer and your --outcome. Not written.")
     return ""
 
 
@@ -1684,16 +1688,16 @@ def note_listing(state, root, handled=()):
 
 
 def unread_in_listing(state):
-    """The newest listing's folder and the questions in it take-in would close that nothing has taken in or
-    re-asked since; None without one."""
+    """The newest listing's folder, the questions in it take-in would close that nothing has taken in or re-asked since,
+    and the ids of those it would close if everyone submitted; None without one."""
     seen = state.get("listing") or {}
     root = Path(seen.get("dir") or "/nonexistent")
     if not (root / "items").is_dir():
         return None
-    items = read_items(root)
-    left = {i for _, i, _, what in take_in_plan(root, items, read_dir(root, "people"), answer_uids(root)[0], state.get("owner"))
-            if what == "take"} - set(seen.get("handled") or [])
-    return root, [items[i].get("ref") or i for i in sorted(left, key=lambda i: (len(i), i))]
+    items, people, uids = read_items(root), read_dir(root, "people"), answer_uids(root)[0]
+    closes = lambda anyway=(): {i for _, i, _, what in take_in_plan(root, items, people, uids, state.get("owner"), anyway)
+                                if what == "take"} - set(seen.get("handled") or [])
+    return root, [items[i].get("ref") or i for i in sorted(closes(), key=lambda i: (len(i), i))], closes(uids)
 
 
 def listing_time(root):
