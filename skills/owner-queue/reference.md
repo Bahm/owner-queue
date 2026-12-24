@@ -28,7 +28,7 @@ A record is capped at 256 KiB. Questions stay small, and pictures go in files be
 
 | Field | Shown as |
 |---|---|
-| `ref`, `title` | Heading. `Q ask` numbers `ref` with the queue's prefix; the id is `ref` in lower case. A `ref` you give is text in quotes ("430", not 430) |
+| `ref`, `title` | Heading. `Q ask` numbers `ref` with the queue's prefix; the id is `ref` in lower case. A `ref` you give is text in quotes ("430", not 430). Titles of one kind start with the same word ("Install 4.2", "Install 4.3"): the weekly recap goes by it |
 | `ask` | The question, in plain words. Hidden when it repeats the title |
 | `context` | HTML (allowlist below): what the reader needs to decide, inside the question, opening with "In short:" |
 | `details` | HTML (allowlist below), folded under "More detail" after the options and closed until the reader opens it: what writing what shows cut and a careful reader might check (how numbers were found, history, links and sources), never what the pick rests on. Not counted in the words `ask` reports as showing. `ask` refuses it while the queue's published page predates the fold |
@@ -43,7 +43,7 @@ A record is capped at 256 KiB. Questions stay small, and pictures go in files be
 | `blocking` | What work waits on the answer now or soon, and when. While open: a solid "Blocking" chip and a row with its text, sorted ahead of the rest, so first among the three most urgent. `ask` refuses it empty, not text, or with `lowPriority`; `"blocking": null` on an edit takes it off; `close`, `wait` and `take-in` delete it |
 | `askedAt` | Not shown. Answers older than it are an earlier round: shown under Previous answers, not as current |
 | `due` | Chip, e.g. "Oct 20" |
-| `effort`, `cost`, `undo`, `unblocks`, `outcome` | Labelled rows. `cost` is the cost to build: work and tokens. `outcome` is what was done about the answers |
+| `effort`, `cost`, `undo`, `unblocks`, `outcome` | Labelled rows. `cost` is the cost to build: work and tokens. `unblocks` is what waits for the answer, questions held back for it included. `outcome` is what was done about the answers, and how a note that asked for work was read |
 | `read` | `{uid: {at, answerAt, answerHash, reply?}}`, written by `take-in`: that person's input on a question someone else decides was read at `at`. The page shows it under their note while their answer is still the one read (`answerAt`, and `answerHash`, a digest of its pick and note), with the reply if any |
 | `reasked` | `{uid: {answerAt, answerHash, reply}}`, written by `ask --reask --answers DIR --reply [UID=]TEXT`: Claude's reply to that person's note, the one that led to the re-ask (`answerAt` is the note's time). While the question isn't done, that person sees their note, quoted from their own answer, and the reply under it, between the ask and the context; folded, the card reads "Asked again after your note. Claude: “…”". Everyone else sees the reply under that note in Previous answers, and "Asked again after the owner's note." (or the collaborator's name) when folded. It shows only while their answer is still that note; on the page where they answer again it stays put until the page next loads, so nothing moves under a click. `ask` refuses a re-ask with neither `--answers` nor `--no-reply`; one after a note from anyone the question is `for` without a reply; a reply over 300 characters; an empty reply, or one with no note to answer; and `reasked` in the item file. While the queue's published page predates the box, the first three only warn: `queue.py` records what each page it renders shows, and `published` and `bind` record which page is live. A re-ask without a reply leaves the field as it is; one with a reply keeps the earlier replies whose notes are unchanged |
 | `takenAt` | When `take-in` closed it. A closed question shows one time, its "Closed" row (`takenAt`, else `order`), in the viewer's zone, and everyone's answers, yours included, under what was asked, its context and its options (read-only) |
@@ -156,9 +156,12 @@ SKILL.md keeps the rules that need judgment; the script prints the rest when it 
 - `answers` and `take-in` stop while a page of a listing is missing. A collection db_list found empty (count 0, no file) is recorded with `Q listed <dir> <collection> --next-cursor ""` and no file: a listed, empty `receipts` lets `take-in` write each receipt as new, unpinned.
 - An answer older than its question's `askedAt` belongs to an earlier round and isn't listed. An answer to a closed question is listed only if it was saved after the question was taken in (a save already on its way when it closed); `take-in` then takes it in again, so it's listed once.
 - An answer still being written is listed by question only, and `take-in` leaves it, Anything else included.
+- `answers` ends by naming the notes to check before acting: every one on a question `take-in` will close, and the owner's Anything else. It doesn't sort them, since a short note can be clear ("done") or open ("make it livelier").
+- `take-in` ends with what waited for the answers it took in, from their questions' `blocking` and `unblocks`; `close` prints it too.
+- Then, once a week at most, `take-in` prints a recap of the kinds of question the owner simply agrees with: the Recommended choice, no note, not asked again after one. Here a kind is the titles' first word, not the `group` chip. The recap looks at a kind's last ten answers: five or more, 12 hours or more from first to last (one sitting is one decision), at most one of them anything else. A kind comes back after five more. `yours` steps and questions `for` a collaborator don't count. It writes nothing on the queue: only the owner's answer to the question it leads to hands a kind over.
 - `take-in` stops if `people` wasn't listed. The store takes a write to an existing record only pinned to its version: a listing saved with `listed` carries them. For an ArtifactData listing give `--pins "<ref>=<version> receipts/<uid>=<version> …"` and `--free <uid>=<version>`; an empty collection leaves no folder there, so pin `receipts/<uid>=new` when it found none. A receipt's pin is the version of `receipts/<uid>`, never of `people/<uid>`. Without a pin it needs, `take-in` says which.
 - `take-in` closes every answered question (the page shows the answers on it), clears each "Anything else" pinned to the version the listing showed, so nothing typed since is lost, and writes nothing under For information: each sender sees "Claude took in your answers on …". An answer to a question `for` someone else is marked read on the page ("Claude read your note on …; the owner decides this one"), with the reply right under it. An answer to a Scheduled question is taken in like any other.
-- `close` refuses a question that the newest listing on this machine (the last `answers` or `take-in` folder) shows with an answer to take in, and names them all; so does `wait`.
+- `close` refuses a question that the newest listing on this machine (the last `answers` or `take-in` folder) shows with an answer to take in, and names them all; so does `wait`. `close` also refuses one with an answer its writer hasn't submitted yet.
 
 ### Writing a question
 
@@ -187,7 +190,7 @@ In blind tests on nine long real questions (20 November 2026), "write what shows
 
 ### At a wake
 
-`Q verify <slug> <version> --store <dir>` names any text on the page that is only a file's name, and any question asked on this machine whose batch never reached the page ("asked here, not on the page: G43"; `take-in` says it too). Send that batch or ask again; `Q ack-unsent <slug> <ref>…` for one settled another way.
+`Q verify <slug> <version> --store <dir>` names any text on the page that is only a file's name, and any question asked on this machine whose batch never reached the page ("asked here, not on the page: G43"; `take-in` says it too). Send that batch or ask again; `Q ack-unsent <slug> <ref>…` for one settled another way. One an open question names in its `unblocks` is held back, not lost, so it isn't named.
 
 ### Migrating a 1.x queue
 
