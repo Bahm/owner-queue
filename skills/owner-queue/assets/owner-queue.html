@@ -168,6 +168,13 @@ a.qref { font-weight: 600; text-decoration-style: dotted; text-underline-offset:
 .feed ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .55rem; }
 .feed li { overflow-wrap: anywhere; }
 .play-frame iframe { width: 100%; aspect-ratio: 16 / 9; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; background: #0b1220; display: block; }
+.play-bar { display: flex; align-items: center; justify-content: flex-end; gap: .75rem; padding: .35rem 0; }
+.play-bar .stamp { margin-right: auto; }
+.play-frame.full { position: fixed; inset: 0; z-index: 1000; margin: 0; padding: 0; background: #0b1220; display: flex; flex-direction: column; }
+.play-frame.full .play-bar { padding: .25rem .6rem; background: var(--surface); }
+html:has(.play-frame.full) { overflow: hidden; }
+.play-frame.full iframe { flex: 1; min-height: 0; width: 100%; aspect-ratio: auto; border: 0; border-radius: 0; }
+.play-frame.full:fullscreen .play-bar { display: none; }
 details.done > summary { cursor: pointer; font-weight: 600; font-size: 1.05rem; }
 button.fold { flex: none; border: 0; background: none; padding: 0 .15rem; width: 1.6rem; height: 1.6rem; line-height: 1; color: var(--muted); font-size: .95rem; align-self: center; }
 button.fold::before { content: "▾"; display: inline-block; transition: transform .15s; }
@@ -1435,6 +1442,37 @@ function saveFailed(e, filename) {
 // These buttons work wherever Claude's HTML shows: a question, a panel, For information, the status line. Nothing a
 // person writes is HTML here, so none of theirs can be one. Only questions and panels ran them, and one under For
 // information did nothing at a click (the god game's queue, 23 December 2026).
+// Full screen (26 December 2026: the labs were too small to play in the question's column). The build fills this window at
+// once, and the whole screen where the browser lets the page ask for it. It stays the same frame, so a game keeps its state.
+function fillScreen(frame, iframe) {
+  const bar = el("div", "play-bar"), hint = el("span", "stamp"), full = el("button", "link", "Full screen");
+  full.type = "button"; bar.append(hint, full); frame.prepend(bar);
+  const isFull = () => frame.classList.contains("full");
+  const set = (on) => {
+    frame.classList.toggle("full", on);
+    full.textContent = on ? "Leave full screen" : "Full screen"; hint.textContent = on ? "" : "F11 while playing: full screen";
+    if (!on) frame.scrollIntoView({ block: "nearest" });
+    iframe.focus({ preventScroll: true });
+  };
+  const toggle = async () => {
+    if (isFull()) { if (document.fullscreenElement === frame) await document.exitFullscreen().catch(() => {}); set(false); return; }
+    set(true);
+    try { await frame.requestFullscreen(); iframe.focus({ preventScroll: true }); }
+    catch { hint.textContent = "This fills the window. F11 hides the browser too."; }
+  };
+  // claude.ai doesn't let a page ask for the whole screen. There F11 stays the browser's own, and the build follows it:
+  // going in, it fills the window; coming out, it goes back to its place.
+  const keys = (ev) => {
+    if (ev.key !== "F11" || ev.repeat || !frame.isConnected) return;
+    if (document.fullscreenEnabled) { ev.preventDefault(); toggle(); return; }
+    set(window.outerHeight < screen.height); if (isFull()) hint.textContent = "F11 again goes back.";
+  };
+  const left = () => { if (!frame.isConnected) { document.removeEventListener("fullscreenchange", left); return; } if (!document.fullscreenElement && isFull()) set(false); };
+  full.addEventListener("click", toggle); document.addEventListener("fullscreenchange", left);
+  document.addEventListener("keydown", function page(ev) { if (!frame.isConnected) document.removeEventListener("keydown", page); else keys(ev); });
+  iframe.addEventListener("load", () => { try { iframe.contentWindow.addEventListener("keydown", keys, true); } catch { /* another address: the button still works */ } });
+  set(false);
+}
 const players = new WeakMap();      // Play button -> the frame it opened
 document.addEventListener("click", async (ev) => {
   const b = ev.target.closest && ev.target.closest("[data-save], [data-save-zip], [data-save-join], [data-play]");
@@ -1450,7 +1488,7 @@ document.addEventListener("click", async (ev) => {
     b.dataset.label = b.textContent;
     const frame = el("div", "play-frame"), iframe = document.createElement("iframe");
     iframe.title = b.dataset.label || "Test build"; iframe.allow = "fullscreen; pointer-lock"; iframe.src = src; frame.append(iframe);
-    players.set(b, frame); b.parentElement.append(frame); b.textContent = "Close"; iframe.focus({ preventScroll: true });
+    players.set(b, frame); b.parentElement.append(frame); b.textContent = "Close"; fillScreen(frame, iframe);
     // Opened by a button low on the screen, it was below the screen, as if nothing had happened.
     const show = () => { frame.style.scrollMarginTop = ($("bar").offsetHeight + 12) + "px"; frame.scrollIntoView({ block: "nearest" }); };
     show(); followResizes(show); return;

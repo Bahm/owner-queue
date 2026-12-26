@@ -1019,6 +1019,38 @@ class PageTest(unittest.TestCase):
         p.click("text=Bad")
         self.assertEqual(p.locator(".play-frame iframe").count(), 1)
 
+    def test_a_build_goes_full_screen_and_back(self):
+        """The labs were too small to play in the question's column (the owner, 26 December 2026)."""
+        data = seed()
+        data["items/g2"]["context"] = '<p><button data-play="game/build.html">Play it</button></p>'
+        p = self.open(data); box = p.locator("#item-g2 .context")
+        box.locator("button", has_text="Play it").click()
+        p.evaluate("() => { document.querySelector('#item-g2 iframe').contentWindow.__playing = true; }")
+        view = p.viewport_size
+        def fills():
+            r = p.locator(".play-frame iframe").bounding_box()
+            return r["width"] >= view["width"] - 1 and r["height"] >= view["height"] - 60
+        self.assertFalse(fills())
+        box.locator("button", has_text="Full screen").click(); p.wait_for_function("() => document.querySelector('.play-frame.full')")
+        self.settle(); self.assertTrue(fills(), "the build fills the window")
+        p.evaluate("() => document.exitFullscreen().catch(() => {})")
+        p.wait_for_function("() => !document.querySelector('.play-frame.full')"); self.assertFalse(fills())
+        # A view that refuses the whole screen still gets the whole window, and a way back.
+        p.evaluate("() => { Element.prototype.requestFullscreen = () => Promise.reject(new TypeError('no')); }")
+        p.evaluate("() => { const w = document.querySelector('#item-g2 iframe').contentWindow; w.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'F11', cancelable: true })); }")
+        self.settle(); self.assertTrue(fills(), "F11 inside the build works too")
+        self.assertIn("fills the window", p.locator(".play-bar").text_content())
+        # Where a page may not ask for the whole screen (claude.ai), F11 stays the browser's and the build follows it.
+        f11 = """(tall) => { Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+            Object.defineProperty(window, 'outerHeight', { value: tall ? screen.height : screen.height - 80, configurable: true });
+            const w = document.querySelector('#item-g2 iframe').contentWindow, ev = new w.KeyboardEvent('keydown', { key: 'F11', cancelable: true });
+            w.dispatchEvent(ev); return ev.defaultPrevented; }"""
+        self.assertFalse(p.evaluate(f11, False), "the browser gets its F11"); self.settle(); self.assertTrue(fills(), "filled already, stays filled")
+        self.assertFalse(p.evaluate(f11, True)); self.settle(); self.assertFalse(fills(), "leaving with F11 puts it back")
+        self.assertFalse(p.evaluate(f11, False)); self.settle(); self.assertTrue(fills())
+        p.locator("button", has_text="Leave full screen").click(); self.settle(); self.assertFalse(fills())
+        self.assertTrue(p.evaluate("() => document.querySelector('#item-g2 iframe').contentWindow.__playing"), "the build was never loaded again")
+
     def test_buttons_work_wherever_claude_writes_them(self):
         """A Play or Download button under For information showed, and a click did nothing and said nothing: the owner's
         "The video buttons under For information don't work" (the god game's queue, 23 December 2026)."""
