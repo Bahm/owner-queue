@@ -16,6 +16,7 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
     queue.py ack-unsent SLUG REF...                 an ask whose batch was never sent, settled another way
     queue.py config SLUG [--lede HTML|@FILE] [--eyebrow T|@FILE] [--sound S] [--panels FILE]
                          [--delegate "WHAT COLLABORATORS MAY DECIDE"] [--undelegate]
+                         [--working "ROW=helper|background|me: WHAT" ...] [--not-working]   the rows of a list in work now
                          [--unsafe-unattended-wake] [--unsafe-collaborator-wake] [--safe] [--allow-you] [--version N]
     queue.py ask SLUG ITEM.json [--version N] [--reask] LEDE   add a question, or change one
                          a re-ask also takes --answers DIR with --reply [UID=]TEXT, or --no-reply
@@ -235,13 +236,20 @@ def records(value):
 # The fields the page reads (a test keeps these in step with the page), and the misnamings seen so far.
 ITEM_FIELDS = {"ref", "id", "title", "ask", "context", "status", "group", "for", "choices", "secondOpinion", "pick", "priority",
                "priorityReason", "lowPriority", "blocking", "askedAt", "due", "effort", "cost", "undo", "unblocks", "outcome", "read",
-               "reasked", "takenAt", "order", "needs", "steps", "prompt", "input", "source", "history", "details", "rank", "rankIn", "rankCut", "standing"}
+               "reasked", "takenAt", "order", "needs", "steps", "prompt", "input", "source", "history", "details", "rank", "rankIn", "rankCut",
+               "standing", "landed", "rankLast"}
 # What the session writes in a question's file, so what an edit replaces. The rest is the script's (status, times,
-# history, replies) or close's and wait's (outcome, undo, due).
+# history, replies, how a list's last order landed) or close's and wait's (outcome, undo, due).
 EDIT_FIELDS = ("ask", "context", "details", "group", "for", "choices", "secondOpinion", "pick", "priority", "priorityReason",
                "lowPriority", "blocking", "effort", "cost", "unblocks", "needs", "steps", "prompt", "input", "source", "rank",
                "rankIn", "rankCut", "standing")
-RANK_FIELDS = {"key", "title", "lines"}
+RANK_FIELDS = {"key", "title", "weight", "wid", "lines", "details", "media", "needs", "mark"}
+MEDIA_FIELDS = {"file", "say"}
+NEED_FIELDS = {"ref", "say", "url"}
+RANK_STEP, RANK_MOST, RANK_NAMED = 10, 9999, 5   # as on the page
+ROW_ID = re.compile(r"[A-Z]{1,3}([1-9]\d{0,5})")   # a row's fixed ID, W12
+WORK_FIELDS = {"key", "who", "say", "since", "at"}
+WORKERS = ("helper", "background", "me")
 CHOICE_FIELDS = {"key", "label", "primary", "pros", "cons", "cost"}
 STEP_FIELDS = {"text", "command"}
 LIST_FIELDS = {"rank": '{"key": "Sea", "title": "The sea"}', "choices": '{"key": "a", "label": "…"}', "steps": '{"text": "…"}', "history": '{"who": "…", "note": "…", "at": "…"}'}
@@ -423,35 +431,203 @@ def note_readers(state, uids):
 
 
 def lint_rank(ref, item, errors, warnings):
-    """A list to put in order: the page writes the order into the note as "Order: A, B | not now: C", then "- A: note"."""
+    """A list to put in order: the page writes the order into the note as "Order: A = 20, B = 10 | not now: C", then "- A: note"."""
     rows = records(item.get("rank"))
-    for x in rows:
-        unread_fields(f"{ref}/{x.get('key')}", x, RANK_FIELDS, warnings)
     keys = [x.get("key") for x in rows]
-    if any(not (isinstance(k, str) and k.strip() == k and k) or re.search(r"[,|:\n]", k) for k in keys) or len(keys) != len(set(map(str, keys))):
-        errors.append(f"{ref}: every row of `rank` needs a unique `key` in plain words, without a comma, colon, | or line break: "
+    if any(not (isinstance(k, str) and k.strip() == k and k) or re.search(r"[,|:=\n]", k) for k in keys) or len(keys) != len(set(map(str, keys))):
+        errors.append(f"{ref}: every row of `rank` needs a unique `key` in plain words, without a comma, colon, =, | or line break: "
                       "the order is written into the note with them.")
-    if any(not (isinstance(x.get("title"), str) and x["title"].strip()) for x in rows):
-        errors.append(f"{ref}: every row of `rank` needs a `title`.")
-    if any(x.get("lines") is not None and not (isinstance(x["lines"], list) and all(isinstance(t, str) for t in x["lines"])) for x in rows):
-        errors.append(f"{ref}: a `rank` row's `lines` must be a list of sentences.")
+    ids = [x["wid"] for x in rows if x.get("wid") is not None]
+    if any(not (isinstance(i, str) and ROW_ID.fullmatch(i)) for i in ids) or len(ids) != len(set(map(str, ids))):
+        errors.append(f"{ref}: a row's `wid` is its fixed ID, such as \"W12\", one for each row. Leave it out: `ask` gives it.")
+    for x in rows:
+        row = f"{ref}/{x.get('key')}"
+        unread_fields(row, x, RANK_FIELDS, warnings)
+        if not (isinstance(x.get("title"), str) and x["title"].strip()):
+            errors.append(f"{row}: every row of `rank` needs a `title`.")
+        if x.get("weight") is not None and not (type(x["weight"]) is int and 0 <= x["weight"] <= RANK_MOST):
+            errors.append(f"{row}: `weight` is a whole number from 0 (below the line) to {RANK_MOST}; the higher, the further up.")
+        if x.get("lines") is not None and not (isinstance(x["lines"], list) and all(isinstance(t, str) for t in x["lines"])):
+            errors.append(f"{row}: `lines` must be a list of sentences.")
+        for field in ("mark", "details"):
+            if x.get(field) is not None and not isinstance(x[field], str):
+                errors.append(f"{row}: `{field}` must be text.")
+        if x.get("details"):
+            lint_html(f"{row}.details", x["details"], errors, warnings)
+        for field, known, example in (("media", MEDIA_FIELDS, '{"file": "list/sea.jpg", "say": "The sea today."}'),
+                                      ("needs", NEED_FIELDS, '{"ref": "G9", "say": "Which blue?"}')):
+            if x.get(field) is not None and not (isinstance(x[field], list) and all(isinstance(m, dict) for m in x[field])):
+                errors.append(f"{row}: `{field}` must be a list of objects, such as [{example}].")
+            for m in records(x.get(field)):
+                unread_fields(f"{row}.{field}", m, known, warnings)
+        for m in records(x.get("media")):
+            url = url_as_read(m["file"]) if isinstance(m.get("file"), str) else ""
+            if not url or url.startswith("//") or re.match(r"(?!https:)[a-z][a-z0-9+.-]*:", url, re.I):
+                errors.append(f"{row}.media: `file` names a picture or film published beside the page, by its relative path, or an https:// address.")
+            if not (isinstance(m.get("say"), str) and m["say"].strip()):
+                errors.append(f"{row}.media: `say` tells what the picture or film shows, for everyone and for those who can't see it.")
+        for q in records(x.get("needs")):
+            if not (isinstance(q.get("ref"), str) and q["ref"].strip()):
+                errors.append(f"{row}.needs: `ref` names the question the row waits for, such as \"G9\".")
+            if q.get("url") is not None and not (isinstance(q["url"], str) and re.match(r"https://", q["url"])):
+                errors.append(f"{row}.needs: `url` is for a question on another page, an https:// address.")
     n = item.get("rankIn")
     if n not in (None, {"__delete__": True}) and not (type(n) is int and 0 <= n <= len(rows)):
         errors.append(f"{ref}: `rankIn` is how many rows stand above the line, a whole number from 0 to {len(rows)}.")
+    if item.get("landed") not in (None, {"__delete__": True}) and not isinstance(item["landed"], str):
+        errors.append(f"{ref}: `landed` must be text.")
+
+
+def rank_start(item):
+    """The numbers a list starts with, as [key, number], highest first: a row's `weight`, or one from its place, as on the page."""
+    rows = {x["key"]: x for x in reversed(records(item.get("rank"))) if isinstance(x.get("key"), str)}
+    keys = list(reversed(rows))
+    n = item["rankIn"] if type(item.get("rankIn")) is int else len(keys)
+    fits = lambda w: type(w) is int and w >= 0
+    return sorted(([k, min(RANK_MOST, rows[k]["weight"] if fits(rows[k].get("weight")) else max(0, (n - i) * RANK_STEP))]
+                   for i, k in enumerate(keys)), key=lambda x: -x[1])
 
 
 def ranked(item, note):
-    """The rows of `rank` in the order the note gives, and how many stand above the line. None without an order. A row
-    the note doesn't name (added since) goes below the line, as on the page."""
+    """The numbers a note gives the rows of `rank`, as [key, number], highest first. None without an order. A row the
+    note doesn't name (added since) keeps its own, as on the page."""
     m = re.match(r"Order:([^\n]*)", str(note or ""))
-    rows = {x["key"]: x for x in records(item.get("rank")) if isinstance(x.get("key"), str)}
-    if not m or not rows:
+    left = dict(rank_start(item))
+    if not m or not left:
         return None
     above, _, below = m.group(1).partition("| not now:")
-    take = lambda text: [k for k in dict.fromkeys(t.strip() for t in text.split(",")) if k in rows]
-    first = take(above)
-    rest = [k for k in take(below) if k not in first]
-    return [rows[k] for k in [*first, *rest, *(k for k in rows if k not in first and k not in rest)]], len(first)
+    def take(text):
+        for part in text.split(","):
+            key, _, number = part.partition("=")
+            if left.pop(key.strip(), None) is not None:
+                yield key.strip(), number.strip()
+    named = list(take(above))
+    order = [[k, min(int(w), RANK_MOST) if re.fullmatch(r"[0-9]{1,9}", w) else (len(named) - i) * RANK_STEP] for i, (k, w) in enumerate(named)]
+    order += [[k, 0] for k, _ in take(below)]
+    return sorted(order + [[k, w] for k, w in left.items()], key=lambda x: -x[1])
+
+
+def land_order(item, note, sent):
+    """What take-in writes for a list that stays: its rows in the order given, each changed one marked, and how the
+    Submit landed, in words the page shows above the list (an owner couldn't tell whether a Submit had counted)."""
+    order = ranked(item, note)
+    if not order:
+        return {}
+    rows, was = {x["key"]: x for x in reversed(records(item["rank"])) if isinstance(x.get("key"), str)}, dict(rank_start(item))
+    noted = {m.group(1) for m in re.finditer(r"^- ([^:\n]+): .", str(note), re.M)}
+    back, say = [], []
+    for key, weight in order:
+        row = {**{f: v for f, v in rows[key].items() if f != "mark"}, "weight": weight}
+        if weight != was[key]:
+            row["mark"] = f"Taken in: was {was[key]}"
+            say.append(f"{row.get('title') or key}: {was[key]} is now {weight}")
+        elif key in noted:
+            row["mark"] = "Note taken in"
+        if key in noted:
+            say.append(f"a note on {row.get('title') or key}")
+        back.append(row)
+    more = f"; and {len(say) - RANK_NAMED} more" if len(say) > RANK_NAMED else ""
+    return {"rank": back, "rankIn": {"__delete__": True},
+            "landed": f"The order sent on {sent} is in" + (": " + "; ".join(say[:RANK_NAMED]) + more if say else ", as it was") + "."}
+
+
+def note_rows(state, items):
+    """Remembers every list row's fixed ID: once given, it's never changed and never given to another row, also when
+    its row is gone. `rankLast` on the question carries the highest to a machine that adopts the queue."""
+    known = state.setdefault("rows", {"last": 0, "ids": {}})
+    for doc_id, item in items.items():
+        if not isinstance(item, dict):
+            continue
+        if type(item.get("rankLast")) is int:
+            known["last"] = max(known["last"], item["rankLast"])
+        for x in records(item.get("rank")):
+            m = ROW_ID.fullmatch(x["wid"]) if isinstance(x.get("wid"), str) else None
+            if m and isinstance(x.get("key"), str):
+                known["last"] = max(known["last"], int(m.group(1)))
+                known["ids"].setdefault(doc_id, {}).setdefault(x["key"], x["wid"])
+    return known
+
+
+def listed_items(state):
+    """The questions in the newest listing on this machine, or none."""
+    root = (state.get("listing") or {}).get("dir")
+    return read_items(Path(root)) if root and Path(root, "items").is_dir() else {}
+
+
+def number_rows(state, doc_id, item, errors):
+    """Gives each row of a list without one its fixed ID (W1, W2, …), one count for the whole queue."""
+    rows = [x for x in records(item.get("rank")) if isinstance(x.get("key"), str)]
+    if not rows:
+        return
+    known = note_rows(state, listed_items(state))
+    mine = known["ids"].setdefault(doc_id, {})
+    letter = "R" if state["prefix"].upper() == "W" else "W"
+    for x in rows:
+        given, before = x.get("wid"), mine.get(x["key"])
+        if given is None:
+            if not before:
+                known["last"] += 1
+                before = f"{letter}{known['last']}"
+            x["wid"] = before
+        elif not (isinstance(given, str) and ROW_ID.fullmatch(given)):
+            continue   # lint_rank says so
+        elif before and given != before:
+            errors.append(f"{doc_id}/{x['key']}: its fixed ID is {before}, not {given}. Leave `wid` out: `ask` fills it in.")
+        else:
+            holder = next((k for ids in known["ids"].values() for k, i in ids.items() if i == given and (ids is not mine or k != x["key"])), None)
+            if holder:
+                errors.append(f"{doc_id}/{x['key']}: {given} is the fixed ID of \"{holder}\". To reword a row, keep its `key` and change its `title`.")
+            known["last"] = max(known["last"], int(ROW_ID.fullmatch(given).group(1)))
+        mine[x["key"]] = x["wid"]
+    item["rankLast"] = known["last"]
+
+
+def lint_working(state, c, errors, warnings, allowed=False):
+    """`working` in config/page: the rows of a list a session is on now, shown on them. Checked on every config write,
+    since each sends the whole config."""
+    value = c.get("working")
+    if value is None:
+        return
+    if not isinstance(value, list) or not all(isinstance(w, dict) for w in value):
+        errors.append("working: must be a list of objects; set it with `queue.py config --working`, or clear it with --not-working.")
+        return
+    for w in value:
+        where = f"working {w.get('key')}"
+        unread_fields(where, w, WORK_FIELDS, warnings)
+        if not (isinstance(w.get("key"), str) and w["key"].strip()):
+            errors.append(f"{where}: `key` names the list's row.")
+        if w.get("who") not in WORKERS:
+            errors.append(f"{where}: `who` is one of {', '.join(WORKERS)}.")
+        if w.get("say") is not None and not isinstance(w["say"], str):
+            errors.append(f"{where}: `say` must be text.")
+        lint_you(state, where, w.get("say"), errors, allowed)
+        if PLAIN_TAG.search(str(w.get("say") or "")):
+            errors.append(f"{where}: HTML in plain text, which the page shows as written, tags and all.")
+        for field in ("since", "at"):
+            if parse_time(w.get(field)) is None:
+                errors.append(f"{where}: `{field}` must be UTC ending in Z, as `queue.py` writes it.")
+
+
+def working_rows(state, given):
+    """--working "ROW=who: what", ROW a row's ID or key, as `working` records: the whole list of what's in work now."""
+    known = {}
+    for ids in note_rows(state, listed_items(state))["ids"].values():
+        known.update({k: k for k in ids})
+        known.update({i.lower(): k for k, i in ids.items()})
+    begun = {w.get("key"): w.get("since") for w in records(state["config"].get("working"))}
+    out = {}
+    for text in given:
+        row, eq, rest = text.partition("=")
+        who, _, say = rest.partition(":")
+        row, who = row.strip(), who.strip()
+        key = known.get(row) or known.get(row.lower())
+        if not eq or who not in WORKERS:
+            die(f"--working {text!r}: write ROW=who: what, with who one of {', '.join(WORKERS)}, e.g. \"W3=helper: reads the reports\".")
+        if not key:
+            die(f"--working {text!r}: no list on this queue has a row {row!r}. Name it by its ID or key; if the list was asked on "
+                "another machine, list `items` and run `answers` first.")
+        out[key] = {"key": key, "who": who, "say": say.strip(), "since": begun.get(key) or stamp(), "at": stamp()}
+    return list(out.values())
 
 
 def lint_item(item, state=None):
@@ -594,6 +770,7 @@ def lint_item(item, state=None):
     plain = [item.get(f) for f in ("title", "ask", "pick", "priorityReason", "blocking", "outcome", "cost", "effort", "undo", "unblocks", "needs")]
     plain += [s.get("text") for s in steps]
     plain += [text for choice in choices for text in (choice.get("label"), choice.get("cost"), *listed(choice.get("pros")), *listed(choice.get("cons")))]
+    plain += [text for row in records(item.get("rank")) for text in (row.get("title"), row.get("mark"), *listed(row.get("lines")))]
     lint_times(ref, [str(x) for x in plain if x], warnings)   # plain text on the page, never HTML: no tags to strip
     for where, text in item_texts(item, ref):
         tag = PLAIN_TAG.search(outside_code(text)) if where.split(".")[-1] not in HTML_FIELDS and text else None
@@ -679,6 +856,15 @@ def item_texts(item, ref):
                 yield f"{ref}/{c.get('key')}.{field}", sentence
     for s in records(item.get("steps")):
         yield f"{ref} step", s.get("text")
+    yield f"{ref}.rankCut", item.get("rankCut")
+    yield f"{ref}.landed", item.get("landed")
+    for x in records(item.get("rank")):
+        for field in ("title", "mark", "details"):
+            yield f"{ref}/{x.get('key')}.{field}", x.get(field)
+        for sentence in listed(x.get("lines")):
+            yield f"{ref}/{x.get('key')}.lines", sentence
+        for m in (*records(x.get("media")), *records(x.get("needs"))):
+            yield f"{ref}/{x.get('key')}.say", m.get("say")
     if isinstance(item.get("secondOpinion"), dict):
         yield f"{ref}.secondOpinion", item["secondOpinion"].get("label")
     for field in ("read", "reasked"):   # the replies take-in and a re-ask write under someone's note
@@ -691,6 +877,8 @@ def item_texts(item, ref):
 def config_texts(c):
     yield "lede", c.get("lede")
     yield "eyebrow", c.get("eyebrow")
+    for w in records(c.get("working")):
+        yield f"working {w.get('key')}", w.get("say")
     for p in records(c.get("panels")):
         for field in ("title", "note", "html"):
             yield f"panel {p.get('id')}.{field}", p.get(field)
@@ -912,6 +1100,7 @@ def cmd_adopt(a):
              "queueKey": key, "url": a.url, "artifactId": a.artifact_id, "owner": owner, "publishedVersions": [a.version],
              "config": {**config, "queueKey": key, "owner": owner},
              "configVersion": read_versions(root, "config").get("page"), "ids": ids}
+    note_rows(state, items)
     save_state(state)
     print(f"Queue '{a.slug}' adopted in {folder}: {len(items)} questions, prefix \"{prefix}\", next {prefix}{state['next']}"
           + (f", config at version {state['configVersion']}" if state["configVersion"] else ", config version unknown (list `config` with versions)") + ".")
@@ -1079,6 +1268,11 @@ def cmd_config(a):
         c["delegated"] = scope
     if a.undelegate:
         c.pop("delegated", None)
+    if a.working or a.not_working:
+        c["working"] = working_rows(state, a.working or [])
+        if a.working and not page_has(state, "rank"):
+            print("WARNING: " + (ADOPTED.format(what="the \"In work\" marks") if page_unknown(state) else
+                  "this queue's published page predates the \"In work\" marks, so they won't show until its session republishes it."))
     unsafe = c.setdefault("unsafe", {"unattendedWake": False, "collaboratorWake": False})
     if a.safe:
         unsafe.update(unattendedWake=False, collaboratorWake=False)
@@ -1097,10 +1291,11 @@ def cmd_config(a):
         warnings += owed_steps(state, [("lede", a.lede)])
         if not report(errors, warnings, checklist=False):
             die("Not written.")
-    errors = []   # the whole config is written, so a path left in it by an earlier write is refused too
+    errors, warnings = [], []   # the whole config is written, so a path left in it by an earlier write is refused too
+    lint_working(state, c, errors, warnings, a.allow_you)
     for where, text in config_texts(c):
         lint_path(where, text, errors, "Put the HTML itself in the panels file" if where.startswith("panel") else READ_IT)
-    if not report(errors, [], checklist=False):
+    if not report(errors, warnings, checklist=False):
         die("Not written.")
     save_state(state)
     out = Out(state, "config")
@@ -1275,6 +1470,7 @@ def cmd_ask(a):
         else:
             item["blocking"] = {"__delete__": True}
     errors, warnings = lint_item(item, state)
+    number_rows(state, doc_id, item, errors)
     if a.reask and not new:
         marks = reask_reply(state, a, doc_id, item, errors, warnings)
         if marks is not None:
@@ -1310,15 +1506,28 @@ def cmd_ask(a):
         state["listing"]["handled"] = sorted(set(state["listing"].get("handled") or []) | {doc_id})
     save_state(state)
     note = ""
+    fixed = {x["key"]: x["wid"] for x in records(item.get("rank"))}
+    if fixed:
+        # The rows' IDs go into the file too, so the list and the talk about it name them alike.
+        try:
+            source = json.loads(path.read_text(encoding="utf-8"))
+            unnamed = [x for x in records(source.get("rank")) if x.get("wid") is None]
+            for x in unnamed:
+                x["wid"] = fixed[x["key"]]
+            if unnamed:
+                path.write_text(json.dumps(source, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+                note = f" Fixed IDs written into {path.name}: {', '.join(x['wid'] for x in unnamed)}."
+        except OSError:
+            pass
     if numbered:
         # Keep the number with the file, so running ask on it again (to fix it before sending) reuses it.
         try:
             source = json.loads(path.read_text(encoding="utf-8"))
             source["ref"] = numbered
             path.write_text(json.dumps(source, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-            note = f" Numbered {numbered}, written into {path.name}: ask on it again reuses the number."
+            note += f" Numbered {numbered}, written into {path.name}: ask on it again reuses the number."
         except OSError:
-            note = f" Numbered {numbered}; add \"ref\": \"{numbered}\" to {path.name} before running ask on it again."
+            note += f" Numbered {numbered}; add \"ref\": \"{numbered}\" to {path.name} before running ask on it again."
     if not new:
         removed = edit_removes(state, doc_id, item)
         if removed:
@@ -1417,6 +1626,7 @@ def lede_arg(state, a, changed):
     lint_you(state, "lede", lede, errors, a.allow_you)
     lint_buttons(state, "lede", lede, errors)
     warnings += owed_steps(state, [("lede", lede)], getattr(a, "also_items", ()))
+    lint_working(state, state["config"], errors, warnings, a.allow_you)
     for where, text in config_texts({**state["config"], "lede": lede}):
         lint_path(where, text, errors, "Put the HTML itself in the panels file" if where.startswith("panel") else READ_IT)
     if not report(errors, warnings, checklist=False):
@@ -2029,7 +2239,8 @@ def cmd_take_in(a):
         taken.setdefault(item_id, uid)
         if items[item_id].get("standing") is True and items[item_id].get("status", "open") == "open":
             newest = standing.get(item_id)
-            standing[item_id] = ans if newest is None or earlier(newest.get("at"), ans.get("at")) else newest
+            if newest is None or earlier(newest[1].get("at"), ans.get("at")):
+                standing[item_id] = uid, ans
     # A question closed with a status the page doesn't know: taken in (takenAt), so it's done; the page showed it open.
     stray_status = unknown_status(items)
     repair = [i for i, it in stray_status.items() if it.get("takenAt") and i not in taken]
@@ -2046,14 +2257,12 @@ def cmd_take_in(a):
             ("" if receipts_listed or not unread else f". No receipts/ under {root}: {list_how(root, '`receipts`')} for "
              f"their versions. If db_list finds none, record that: `queue.py listed {root} receipts --next-cursor \"\"`, with no file."))
     refs, stay = [], []
-    for item_id, ans in standing.items():
+    for item_id, (uid, ans) in standing.items():
         # It stays open. Asked again as of the listing, so this answer reads as an earlier one and one typed since still
         # counts; never before the answer itself, whose device's clock may run ahead.
         asked = max(read_at, parse_time(real_time(ans.get("at"))) + dt.timedelta(milliseconds=1))
-        data = {"askedAt": stamp(asked)}
-        order = ranked(items[item_id], ans.get("note"))
-        if order:
-            data["rank"], data["rankIn"] = order
+        sent = real_time((people.get(uid) or {}).get("submittedAt")) or real_time(ans.get("at"))
+        data = {"askedAt": stamp(asked), **land_order(items[item_id], ans.get("note"), sent)}
         if plans.get(item_id):
             data["outcome"] = plans[item_id]
         if item_id in marks:
@@ -2099,7 +2308,7 @@ def cmd_take_in(a):
     print(f"Closes {len(refs)} answered question{'s' * (len(refs) != 1)}" + (f" ({', '.join(refs)})" if refs else "") +
           (f", receipts for {', '.join(read)}" if read else "") + (f", {len(kept)} Anything else saved and cleared" if kept else "") + ".")
     if stay:
-        print(f"Read, and still on the page: {', '.join(stay)}. A list comes back in the order they gave.")
+        print(f"Read, and still on the page: {', '.join(stay)}. A list comes back in the order they gave, and says how it landed.")
     if again:
         print("Taken in again: " + ", ".join(items[i].get("ref") or i for i in sorted(again)) + ", answered after they were taken in "
               "(a save already on its way when they closed). Act on that answer as on any other; --outcome replaces the old outcome.")
@@ -2371,6 +2580,8 @@ def cmd_status(a):
                                      ("always here", it.get("standing") is True), (shown_status(it.get("status")), it.get("status") not in (None, "open"))) if on]
             print(f"- {it.get('ref') or i} (priority {it.get('priority', '?')}{', ' + ', '.join(tags) if tags else ''}): "
                   f"{strip_tags(str(it.get('title') or '')).strip()[:100]}")
+    for w in records(s["config"].get("working")):
+        print(f"In work: {w.get('key')} ({w.get('who')}, since {w.get('since')}, last said {w.get('at')}): {w.get('say') or '-'}")
 
 
 def cmd_item(a):
@@ -2448,6 +2659,10 @@ def main():
     p.add_argument("--unsafe-unattended-wake", action="store_true"); p.add_argument("--unsafe-collaborator-wake", action="store_true")
     p.add_argument("--delegate", help='what collaborators may decide, e.g. "how their own questions are worded"')
     p.add_argument("--undelegate", action="store_true", help="end the standing permission")
+    work = p.add_mutually_exclusive_group()
+    work.add_argument("--working", action="append", metavar="ROW=WHO: WHAT", help="a list's row in work now, by its ID or key; WHO is "
+                      + ", ".join(WORKERS) + ". Repeat it for each row: together they replace what was marked")
+    work.add_argument("--not-working", action="store_true", help="nothing is in work any more")
     p.add_argument("--safe", action="store_true"); p.add_argument("--version", type=int)
     p.add_argument("--allow-you", action="store_true", help="keep a deliberate \"you\" in the status line or a panel of a shared queue")
     p.set_defaults(fn=cmd_config)

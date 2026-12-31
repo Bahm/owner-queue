@@ -41,8 +41,10 @@ A record is capped at 256 KiB. Questions stay small, and pictures go in files be
 | `priority`, `priorityReason` | "Priority n of m" and what waiting costs. Open questions only |
 | `lowPriority` | A "Low priority" chip; never among the three most urgent |
 | `blocking` | What work waits on the answer now or soon, and when. While open: a solid "Blocking" chip and a row with its text, sorted ahead of the rest, so first among the three most urgent. `ask` refuses it empty, not text, or with `lowPriority`; `"blocking": null` on an edit takes it off; `close`, `wait` and `take-in` delete it |
-| `rank`, `rankIn`, `rankCut` | A list to put in order: `[{key, title, lines?}]`, dragged by mouse or by its grip on a phone, or moved with its arrow buttons, each row with a note of its own. `rankIn`: how many rows start above the dashed line (default all); `rankCut`: the line's text (default "Below this line: not now"). The order is saved as the note's first line, `Order: Sea, Trees \| not now: Clouds`, and a row's note as `- Sea: …`, so keys are plain words without a comma, colon or \| |
-| `standing` | `true`: a card that always stays, under "Always here". It takes answers at any time and nothing waits on it: no priority, not among the urgent, not in "Needs you" or the progress bar; `ask` refuses it with `blocking` or `yours`. It needs no `choices`. `take-in` leaves it open, with its `rank` in the order given; `close` ends it |
+| `rank`, `rankIn`, `rankCut` | A list to put in order: `[{key, title, …}]`, its fields under "A list to put in order". `rankIn`: how many rows without a `weight` start above the dashed line (default all); `rankCut`: the line's text (default "0: not now") |
+| `landed` | How the last order landed, shown above the list ("The order sent on … is in: The sea: 10 is now 31"). Written by `take-in` |
+| `rankLast` | Not shown. The highest fixed row ID ever given on this queue, written by `ask` |
+| `standing` | `true`: a card that always stays, under "Always here". It takes answers at any time and nothing waits on it: no priority, not among the urgent, not in "Needs you" or the progress bar; `ask` refuses it with `blocking` or `yours`. It needs no `choices`. `take-in` leaves it open, with its `rank` in the order given and `landed` saying so; `close` ends it |
 | `askedAt` | Not shown. Answers older than it are an earlier round: shown under Previous answers, not as current |
 | `due` | Chip, e.g. "Oct 20" |
 | `effort`, `cost`, `undo`, `unblocks`, `outcome` | Labelled rows. `cost` is the cost to build: work and tokens. `outcome` is what was done about the answers |
@@ -71,6 +73,7 @@ Plain-text fields render `backticks` as code and never as HTML. Everything a per
 | `unsafe` | `{unattendedWake, collaboratorWake}`; only through `Q config` flags |
 | `delegated` | What collaborators may decide on their own, shown under the status line; only through `Q config --delegate` |
 | `panels` | `[{id, title, note, html}]`: sections after "Needs you, in person" |
+| `working` | `[{key, who, say, since, at}]`: the list rows a session is on now, marked on the page; only through `Q config --working` ("A list to put in order"). Checked on every config write, and kept in each |
 | `kinds`, `bulk`, `savedText`, `pendingText` | Extra kind labels; an "Accept all Recommended" button `{kind, label?}`; save and tally wording. Labels the page shows every viewer: "you" and "my" in them read as the viewer, so name Claude's picks "Recommended" |
 
 ## The page, top to bottom
@@ -80,6 +83,7 @@ Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "
 - Needs you, in person
 - The three most urgent decisions
 - Open questions ("Other open questions" when either section above has any)
+- Always here (`standing` cards)
 - Panels
 - Scheduled
 - Anything else
@@ -89,6 +93,27 @@ Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "
 Anything else stays at the bottom of the screen while the questions above it scroll, showing only its box; at its own place it shows all of it. On a screen under 46rem tall it doesn't stick.
 
 Answers save as typed: choices at once, notes 0.8 s after the last keystroke, on leaving the box, and on leaving the page. Typing is also kept in the browser until the store confirms it, so a reload or a republish loses nothing. A second click on a chosen option takes it back. A refused save turns the page read-only, with Copy all answers as the fallback.
+
+## A list to put in order
+
+A card with `rank` shows its rows by number: the higher, the further up; 0 stands below the line. Each row takes:
+
+| Field | Shown as |
+|---|---|
+| `key`, `title` | The name the order is saved under (plain words without a comma, colon, = or \|; it never changes), and the one shown |
+| `weight` | The row's number, 0 to 9999. Without it a row gets one from its place, ten apart |
+| `wid` | Its fixed ID, W12. `ask` gives it, writes it into the file, and never changes it or uses it again; one count for the whole queue |
+| `lines` | Short sentences under the title: the time it takes, the risk |
+| `details`, `media` | A "Details" button that opens under the row: HTML (allowlist below; links and pictures too), then pictures and films, `[{file, say}]`, each a file beside the page or an `https:` address, with what it shows |
+| `needs` | `[{ref, say?, url?}]`: "Waits for G9", a link to that question, or to `url` when it's on another page. "Answered: G9" once it is |
+| `mark` | A few words on the row, such as "New". `take-in` replaces them with "Taken in: was 10" |
+
+- **The number** is clicked and typed, turned with the wheel (only when the pointer was moved onto it, so a scrolling page changes nothing) or with the up and down keys. The arrows under it change it just enough to pass one neighbour; a drag gives a number that fits the new place. A number above the top row's settles one above it.
+- **Nothing moves under the hand.** A typed or turned number leaves its row where it is and says which place it goes to; "Sort now", an arrow, a drag or Submit sorts. A row held while the list changes stays in the hand.
+- **What isn't submitted** is marked on its row and counted above the list, with an undo for each and for all, back to the last submitted order. It's kept in the browser and laid over a list Claude sends back meanwhile.
+- **The order is saved** as the note's first line, `Order: Sea = 31, Trees = 20 | not now: Clouds`, and a row's own note as `- Sea: …`; the card shows no other note box. A row the note doesn't name was added since, and keeps its own number.
+- Lists of more than eight rows have a search, by words (details and notes included) or ID.
+- **Rows in work:** `Q config <slug> --working "W3=helper: reads the reports"`, once for each row, by ID or key, with `helper`, `background` or `me` for who. Together they replace the rows marked before; `--not-working` clears them. After six hours without a new write the row says when it was last heard of.
 
 ## Panels
 
@@ -108,11 +133,11 @@ The page links every question number it finds in a question's text, notes, For i
 
 The page shows every time in the viewer's zone. In any text (questions, notes, the status line, panels), write a time as an ISO time, `2026-10-18T02:52Z`, or as `<time datetime="2026-10-18T02:52Z">…</time>`. Seconds and up to six decimals are fine (`2026-10-18T02:52:00.123456Z`, as Python writes them). The page replaces it with the viewer's local time and shows the full date and zone on hover. Times inside `code` stay as written. Lint warns on "UTC".
 
-Lint also warns on a field name the page doesn't read (it would never show), naming the field it probably meant, e.g. `options` for `choices`. It refuses `choices`, `steps` or `history` that aren't lists of objects, which the page would show as nothing. The lists of fields it knows are in `queue.py` (`ITEM_FIELDS`, `CHOICE_FIELDS`, `STEP_FIELDS`), and a test keeps them in step with the page.
+Lint also warns on a field name the page doesn't read (it would never show), naming the field it probably meant, e.g. `options` for `choices`. It refuses `choices`, `steps` or `history` that aren't lists of objects, which the page would show as nothing. The lists of fields it knows are in `queue.py` (`ITEM_FIELDS`, `CHOICE_FIELDS`, `STEP_FIELDS`, `RANK_FIELDS`), and a test keeps them in step with the page.
 
 ## HTML allowlist
 
-`context`, `lede`, feed `html` and panel `html` keep: `time` (with `datetime`), `p`, `ul`, `ol`, `li`, `b`, `strong`, `i`, `em`, `u`, `s`, `code`, `pre`, `kbd`, `blockquote`, `q`, `a`, `img`, `figure`, `figcaption`, `table` (scrolls sideways when wide) and its parts, `dl`/`dt`/`dd`, `h3`–`h5`, `hr`, `br`, `details` with its `summary` (a section that opens and closes; closed unless it has `open`), `span`, `div`, `small`, `sub`, `sup`, `mark`, `abbr`, `button` (with the `data-` attributes above), and inline SVG shapes and text.
+`context`, `details` (a list row's too), `lede`, feed `html` and panel `html` keep: `time` (with `datetime`), `p`, `ul`, `ol`, `li`, `b`, `strong`, `i`, `em`, `u`, `s`, `code`, `pre`, `kbd`, `blockquote`, `q`, `a`, `img`, `figure`, `figcaption`, `table` (scrolls sideways when wide) and its parts, `dl`/`dt`/`dd`, `h3`–`h5`, `hr`, `br`, `details` with its `summary` (a section that opens and closes; closed unless it has `open`), `span`, `div`, `small`, `sub`, `sup`, `mark`, `abbr`, `button` (with the `data-` attributes above), and inline SVG shapes and text.
 
 Everything else is stripped: scripts, event handlers, frames and forms. A `style` attribute keeps only how text looks (colour, background colour, weight, style, decoration, alignment, white-space), never a position or size, which could lay text over the page; lint names what it drops. Links open in a new tab and must be `https:`, `mailto:` or relative. Pictures must be relative, `https:`, or (refused by lint) `data:image`. A `data-` button's files must be relative. Both the page and lint read a link as a browser does: tabs and line breaks dropped (`&#9;` included), a backslash read as a slash, so `java&#9;script:` and `/\evil.example` are refused.
 

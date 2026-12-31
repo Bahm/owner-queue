@@ -1551,36 +1551,103 @@ class QueueScript(unittest.TestCase):
     ORDER = {"title": "Order of work", "ask": "What comes first?", "standing": True, "rankIn": 2,
              "rank": [{"key": "Sea", "title": "The sea"}, {"key": "Trees", "title": "The trees"}, {"key": "Clouds", "title": "The clouds"}]}
 
+    def body(self, r, collection="items"):
+        return json.loads(Path(next(w for w in self.writes(r) if w["collection"] == collection)["file_path"]).read_text(encoding="utf-8"))
+
     def test_a_standing_list_needs_no_priority_or_choices(self):
         self.init()
-        r = self.run_q("ask", "t", self.item_file(self.ORDER))
+        whole = {"key": "Sea", "title": "The sea", "weight": 7, "lines": ["Two days."], "details": "<p>Rolls.</p>", "mark": "New",
+                 "media": [{"file": "list/sea.mp4", "say": "The rolls."}], "needs": [{"ref": "G9", "say": "Which blue?", "url": "https://example.com/q"}]}
+        r = self.run_q("ask", "t", self.item_file({**self.ORDER, "rank": [whole, *self.ORDER["rank"][1:]]}))
         self.assertNotIn("doesn't read", r.stdout + r.stderr)
-        for wrong, says in (({"blocking": "The next build."}, "nothing waits"), ({"group": "yours"}, "nothing waits"), ({"rankIn": 4}, "rankIn"),
-                            ({"rank": [{"key": "a, b", "title": "x"}]}, "comma"), ({"rank": [{"key": "a"}]}, "title"),
-                            ({"rank": [{"key": "a", "title": "x"}, {"key": "a", "title": "y"}]}, "unique"), ({"standing": "yes"}, "true")):
+        self.assertNotIn("predates", r.stdout + r.stderr, "the page it renders shows a list")
+        row = lambda **x: {"rankIn": 1, "rank": [{**whole, **x}]}
+        for wrong, says in (({"blocking": "The next build."}, "nothing waits"), ({"group": "yours"}, "nothing waits"), ({"rankIn": 4}, "`rankIn` is"),
+                            (row(key="a, b"), "comma"), (row(key="a = b"), "comma"), ({"rank": [{"key": "a"}]}, "title"),
+                            ({"rank": [{"key": "a", "title": "x"}, {"key": "a", "title": "y"}]}, "unique"), ({"standing": "yes"}, "true"),
+                            (row(weight=-1), "whole number"), (row(weight=True), "whole number"), (row(weight=10000), "whole number"), (row(wid="12"), "fixed ID"),
+                            (row(lines="Two days."), "list of sentences"), (row(mark=3), "must be text"), (row(details="<script>x</script>"), "script"),
+                            (row(media=["sea.mp4"]), "list of objects"), (row(media=[{"file": "sea.mp4"}]), "can't see it"),
+                            (row(media=[{"file": "javascript:x", "say": "x"}]), "relative path"), (row(media=[{"file": "//evil.example/x.png", "say": "x"}]), "relative path"),
+                            (row(needs=["G9"]), "list of objects"), (row(needs=[{"say": "x"}]), "names the question"),
+                            (row(needs=[{"ref": "G9", "url": "http://example.com"}]), "https://"), (row(title="<b>Sea</b>"), "HTML in plain text"),
+                            ({"landed": ["x"]}, "must be text")):
             r = self.run_q("ask", "t", self.item_file({**self.ORDER, **wrong}), ok=False)
             self.assertNotEqual(r.returncode, 0, wrong)
             self.assertIn(says, r.stdout + r.stderr, wrong)
+        r = self.run_q("ask", "t", self.item_file({**self.ORDER, **row(wieght=3)}))
+        self.assertIn("did you mean `weight`", r.stdout + r.stderr)
+
+    def test_a_rows_fixed_id_is_given_once_and_never_again(self):
+        self.init()
+        f = self.item_file(self.ORDER); ids = lambda r: {x["key"]: x["wid"] for x in self.body(r)["rank"]}
+        r = self.run_q("ask", "t", f)
+        self.assertEqual(ids(r), {"Sea": "W1", "Trees": "W2", "Clouds": "W3"})
+        self.assertIn("W1, W2, W3", r.stdout)
+        self.assertEqual([x["wid"] for x in json.loads(f.read_text(encoding="utf-8"))["rank"]], ["W1", "W2", "W3"], "written into the file too")
+        new = {**self.ORDER, "ref": "G1", "rank": [{"key": "Rain", "title": "Rain"}, self.ORDER["rank"][1]]}
+        self.assertEqual(ids(self.run_q("ask", "t", self.item_file(new), "--version", "1")), {"Rain": "W4", "Trees": "W2"}, "Trees keeps its own; W1 and W3 are gone")
+        self.assertEqual(ids(self.run_q("ask", "t", self.item_file({**self.ORDER, "rankIn": 1, "rank": [{"key": "Sea", "title": "Another list"}]}))), {"Sea": "W5"}, "one count for the queue")
+        for row, says in (({"key": "Trees", "title": "x", "wid": "W9"}, "its fixed ID is W2"), ({"key": "Snow", "title": "x", "wid": "W1"}, "the fixed ID of \"Sea\"")):
+            r = self.run_q("ask", "t", self.item_file({**new, "rank": [row]}), "--version", "2", ok=False)
+            self.assertIn(says, r.stdout + r.stderr)
+        # Another machine goes on from the highest ever given, also when that row is gone from the list.
+        stored = {**new, "status": "open", "rank": [{"key": "Trees", "title": "x", "wid": "W2"}], "rankLast": 5}
+        d = self.listing({"config/page": {"template": "owner-queue", "version": 2, "owner": "u_owner", "queueKey": "k-1"}, "items/g1": stored})
+        self.run_q("adopt", "u", d, "--url", "https://claude.ai/artifact/X", "--artifact-id", "x", "--version", "v1")
+        self.assertEqual(ids(self.run_q("ask", "u", self.item_file({**new, "rank": [{"key": "Trees", "title": "x"}, {"key": "Fog", "title": "Fog"}]}), "--version", "1")),
+                         {"Trees": "W2", "Fog": "W6"})
+
+    def test_rows_in_work_stay_in_every_config_write(self):
+        self.init()
+        self.run_q("ask", "t", self.item_file(self.ORDER))
+        r = self.run_q("config", "t", "--working", "W2=helper: reads the reports", "--working", "Sea=me: builds it")
+        work = self.body(r, "config")["working"]
+        self.assertEqual([(w["key"], w["who"], w["say"]) for w in work], [("Trees", "helper", "reads the reports"), ("Sea", "me", "builds it")])
+        self.assertIn("In work: Trees (helper", self.run_q("status", "t").stdout)
+        self.assertEqual(self.body(self.run_q("config", "t", "--lede", "<b>1 Jan:</b> x."), "config")["working"], work, "kept by another setting")
+        r = self.run_q("ask", "t", self.item_file(GOOD), "--lede", "<b>1 Jan:</b> G2 is open.")
+        self.assertEqual(self.body(r, "config")["working"], work, "and by a status line sent with a question")
+        time.sleep(0.01)
+        again = self.body(self.run_q("config", "t", "--working", "W2=background: still reading"), "config")["working"]
+        self.assertEqual((len(again), again[0]["since"]), (1, work[0]["since"]), "the whole list, since when it began")
+        self.assertGreater(again[0]["at"], work[0]["at"])
+        for wrong, says in (("W2=robot: x", "one of helper"), ("W2", "ROW=who"), ("W77=me: x", "no list on this queue"), ("W2=me: <b>x</b>", "HTML in plain text"), ("W2=me: ~/notes.md", "file's name")):
+            r = self.run_q("config", "t", "--working", wrong, ok=False)
+            self.assertNotEqual(r.returncode, 0, wrong); self.assertIn(says, r.stdout + r.stderr, wrong)
+        state = self.tmp / "owner-queue/t/state.json"; whole = json.loads(state.read_text(encoding="utf-8"))
+        for bad, says in (("x", "list of objects"), ([{"key": "Sea", "who": "me", "at": "soon", "since": iso(1)}], "`at` must be UTC"), ([{"key": "Sea", "who": "x", "at": iso(1), "since": iso(1)}], "`who`")):
+            whole["config"]["working"] = bad; state.write_text(json.dumps(whole))
+            for args in (("config", "t", "--sound", "beeps"), ("ask", "t", self.item_file(GOOD), "--lede", "<b>1 Jan:</b> x.")):
+                self.assertIn(says, self.run_q(*args, ok=False).stdout, (bad, args[0]))
+        self.assertEqual(self.body(self.run_q("config", "t", "--not-working"), "config")["working"], [])
 
     def test_take_in_leaves_a_standing_list_open_in_the_order_given(self):
         self.init()
-        d = self.tmp / "dump"
-        def put(path, body):
-            p = d / f"{path}.json"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(body))
-        put("items/g1", {**self.ORDER, "ref": "G1", "status": "open", "askedAt": iso(60)})
-        put("items/g2", {**GOOD, "ref": "G2", "status": "open", "askedAt": iso(60)})
-        put("people/u_owner", {"submittedAt": iso(5)})
-        put("receipts/u_owner", {"readAt": iso(50)})
-        put("people/u_owner/answers/g1", {"note": "Order: Clouds, gone, Sea | not now: Trees\n- Sea: soon", "at": iso(30)})
-        put("people/u_owner/answers/g2", {"choice": "16", "note": "", "at": iso(30)})
-        r = self.run_q("take-in", "t", d, "--pins", "G1=3 G2=1 receipts/u_owner=5")
-        body = {x["doc_id"]: json.loads(Path(x["file_path"]).read_text(encoding="utf-8")) for x in self.writes(r) if x["collection"] == "items"}
+        listed = {**self.ORDER, "ref": "G1", "status": "open", "askedAt": iso(60)}
+        listed["rank"] = [{**x, "wid": f"W{n}", "mark": "New"} for n, x in enumerate(listed["rank"], 1)] + [{"key": "Fog", "title": "Fog", "weight": 3}]
+        sent = iso(5)
+        def take(note):
+            d = self.listing({"items/g1": listed, "items/g2": {**GOOD, "ref": "G2", "status": "open", "askedAt": iso(60)},
+                              "people/u_owner": {"submittedAt": sent}, "receipts/u_owner": {"readAt": iso(50)},
+                              "people/u_owner/answers/g1": {"note": note, "at": iso(30)}, "people/u_owner/answers/g2": {"choice": "16", "note": "", "at": iso(30)}})
+            r = self.run_q("take-in", "t", d, "--pins", "G1=3 G2=1 receipts/u_owner=5")
+            return r, {x["doc_id"]: json.loads(Path(x["file_path"]).read_text(encoding="utf-8")) for x in self.writes(r) if x["collection"] == "items"}
+        r, body = take("Order: Clouds = 31, gone = 30, Sea = 20 | not now: Trees\n- Sea: soon\n- gone: x")
         self.assertEqual(body["g2"]["status"], "done")
         self.assertNotIn("status", body["g1"], "it stays open")
-        self.assertEqual([x["key"] for x in body["g1"]["rank"]], ["Clouds", "Sea", "Trees"])
-        self.assertEqual(body["g1"]["rankIn"], 2)
+        self.assertEqual([(x["key"], x["weight"], x.get("mark")) for x in body["g1"]["rank"]],
+                         [("Clouds", 31, "Taken in: was 0"), ("Sea", 20, "Note taken in"), ("Fog", 3, None), ("Trees", 0, "Taken in: was 10")],
+                         "Fog, added since, keeps its own number; the old marks go")
+        self.assertEqual(body["g1"]["rank"][0]["wid"], "W3")
+        self.assertEqual(body["g1"]["landed"], f"The order sent on {sent} is in: The clouds: 0 is now 31; a note on The sea; The trees: 10 is now 0.")
+        self.assertEqual(body["g1"]["rankIn"], {"__delete__": True}, "each row has its number now")
         self.assertGreater(body["g1"]["askedAt"], iso(30), "this answer now reads as an earlier one")
         self.assertIn("still on the page: G1", r.stdout)
+        _, body = take("Order: Trees, Sea | not now: Clouds")
+        self.assertEqual([(x["key"], x["weight"]) for x in body["g1"]["rank"]], [("Trees", 20), ("Sea", 10), ("Fog", 3), ("Clouds", 0)], "an order without numbers")
+        _, body = take("Just a note.")
+        self.assertNotIn("rank", body["g1"])
 
     def test_take_in_closes_answered_questions_first(self):
         self.init()
