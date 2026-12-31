@@ -1,5 +1,5 @@
 <title>__QUEUE_TITLE__</title>
-<!-- owner-queue page features: reasked blocking details step-links buttons-anywhere -->
+<!-- owner-queue page features: reasked blocking details step-links buttons-anywhere rank standing -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -114,6 +114,20 @@ button.link { border: 0; background: none; padding: 0; color: var(--accent); tex
 .context details > summary, #lede details > summary, #feed-list details > summary { cursor: pointer; font-weight: 600; }
 .context details > :not(summary), #lede details > :not(summary), #feed-list details > :not(summary) { margin: .4rem 0 0; }
 
+.rank { list-style: none; margin: 0; padding: 0; display: grid; gap: .35rem; }
+.rank li { display: grid; grid-template-columns: 2.2rem 1.7rem minmax(0,1fr) auto; gap: .5rem; align-items: center; padding: .45rem .6rem .45rem .2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: .9rem; cursor: grab; user-select: none; -webkit-user-select: none; }
+.rank li.is-held { border-color: var(--accent); background: var(--accent-soft); cursor: grabbing; box-shadow: 0 4px 14px rgb(0 0 0 / .18); position: relative; z-index: 2; }
+.rank .grip { touch-action: none; cursor: inherit; display: grid; place-items: center; align-self: stretch; min-height: 2.4rem; color: var(--muted); }
+.rank .grip::before { content: ""; width: .9rem; height: .75rem; background: linear-gradient(currentColor 0 0) 0 0/100% 2px no-repeat, linear-gradient(currentColor 0 0) 0 50%/100% 2px no-repeat, linear-gradient(currentColor 0 0) 0 100%/100% 2px no-repeat; }
+.rank .place { font-weight: 700; font-size: 1.05rem; color: var(--accent); text-align: center; font-variant-numeric: tabular-nums; }
+.rank .what b { display: block; } .rank .what span { color: var(--muted); font-size: .84rem; display: block; overflow-wrap: anywhere; }
+.rank .own { grid-column: 3 / -1; min-height: 2.1rem; padding: .3rem .5rem; font-size: .88rem; resize: none; overflow: hidden; background: var(--surface); user-select: text; -webkit-user-select: text; cursor: text; }
+.rank[data-off] .own:placeholder-shown { display: none; }
+@media (max-width: 34rem) { .rank .own { grid-column: 2 / -1; } }
+.rank .move { display: flex; gap: .25rem; } .rank .move button { padding: .2rem .5rem; min-width: 2rem; min-height: 2rem; line-height: 1; }
+.rank li.cut { grid-template-columns: 2.2rem minmax(0,1fr) auto; border-style: dashed; border-color: var(--accent); background: transparent; font-weight: 600; }
+.rank li.is-out .place { visibility: hidden; } .rank li.is-out { opacity: .72; }
+.rank[data-off] li { cursor: default; } .rank[data-off] .grip, .rank[data-off] .move { visibility: hidden; }
 .opts { display: grid; gap: .4rem; }
 .opt { display: grid; gap: .25rem; text-align: left; width: 100%; padding: .55rem .7rem; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: .88rem; cursor: pointer; }
 .opts:not([aria-readonly="true"]) .opt:hover { border-color: var(--accent); }
@@ -649,7 +663,7 @@ function peekView(a) {
     peek.classList.toggle("not-mine", Boolean(item.for) && !forMe(item));
     head.append(el("span", "ref", item.ref || ""), withCode(el("strong"), item.title || ""));
     const status = el("p", "chips");
-    status.append(el("span", "chip", item.status === "done" ? "Done" : item.status === "waiting" ? "Scheduled" : "Open"));
+    status.append(el("span", "chip", item.status === "done" ? "Done" : item.status === "waiting" ? "Scheduled" : item.standing === true ? "Always here" : "Open"));
     if (item.for) status.append(el("span", "chip whose", forLabel(item)));
     if (item.status === "done" && closedAt(item)) status.append(el("span", "stamp", when(closedAt(item))));
     peek.append(head, status);
@@ -693,7 +707,7 @@ function followResizes(scroll) {
 // collaborator couldn't select a choice). Such a stamp counts as unset, and the page says so (futureAsked).
 const FUTURE_SKEW_MS = 2 * 60000;
 function askedAtOf(item) { const a = item && item.askedAt ? String(item.askedAt) : ""; return a && msOf(a) > Date.now() + FUTURE_SKEW_MS ? "" : a; }
-function futureAsked() { return [...items].filter(([, it]) => it && it.askedAt && sectionOf(it) === "open" && !askedAtOf(it)).map(([id, it]) => it.ref || id); }
+function futureAsked() { return [...items].filter(([, it]) => it && it.askedAt && ["open", "standing"].includes(sectionOf(it)) && !askedAtOf(it)).map(([id, it]) => it.ref || id); }
 // Compared as times: as text, "…:00.400Z" sorts before "…:00Z", so an answer in the second of a re-ask looked old.
 // A stamp more than ten minutes ahead counts as no time at all, as in queue.py: written so, an answer stayed current
 // through every re-ask (the review, 22 December 2026).
@@ -730,7 +744,9 @@ function knownStatus(id, item) {
   strayStatus.set(id, String(item.status));
   return { ...item, status: item.takenAt ? "done" : "open" };
 }
-function sectionOf(item) { return item.status === "done" ? "done" : item.status === "waiting" ? "waiting" : "open"; }
+// A `standing` card stays on the page and takes answers at any time, but nothing waits on it: it has a section of its own
+// and is left out of the ranking, the three most urgent, "Needs you" and the progress bar.
+function sectionOf(item) { return item.status === "done" ? "done" : item.status === "waiting" ? "waiting" : item.standing === true ? "standing" : "open"; }
 function isDecision(item) { return records(item.choices).length >= 2 && item.group !== "yours"; }
 // Blocking questions first, low-priority ones last, each part by its number.
 function blocks(item) { return typeof item.blocking === "string" && item.blocking.trim() !== "" && sectionOf(item) === "open"; }
@@ -868,6 +884,7 @@ function itemView(id) {
   head.append(fold, ref, title, chips);
   const folded = el("p", "folded");
   const priority = el("p", "priority"), ask = el("p", "ask"), reask = el("div", "reask"), context = el("div", "context");
+  const order = el("ol", "rank"); order.hidden = true;
   const opts = el("div", "opts"); opts.setAttribute("role", "radiogroup");
   const pick = el("p", "pick"), meta = el("dl", "meta"), needs = el("div", "context"), steps = el("ol", "steps"), prompt = el("div");
   const more = el("details", "more"), moreBody = el("div", "context"); more.append(el("summary", "", "More detail"), moreBody);
@@ -878,8 +895,8 @@ function itemView(id) {
   const readLine = el("div", "read-line");
   const others = el("div", "others"), history = el("details", "history"), source = el("p", "source"), refby = el("p", "refby");
   more.append(source);   // a source names where the evidence is: something to check, so it folds with it
-  root.append(head, folded, priority, ask, reask, context, refby, opts, pick, meta, more, needs, steps, prompt, boxLabel, note, saved, readLine, others, history);
-  v = { root, fold, folded, ref, title, chips, priority, ask, reask, context, refby, opts, pick, meta, more, moreBody, needs, steps, prompt, boxLabel, noteText, clear, note, saved, readLine, others, history, source, keys: {} };
+  root.append(head, folded, priority, ask, reask, context, refby, order, opts, pick, meta, more, needs, steps, prompt, boxLabel, note, saved, readLine, others, history);
+  v = { root, fold, folded, ref, title, chips, priority, ask, reask, context, refby, order, opts, pick, meta, more, moreBody, needs, steps, prompt, boxLabel, noteText, clear, note, saved, readLine, others, history, source, keys: {} };
   const toggle = () => setFolds({ [id]: !isFolded(id, items.get(id)) });
   fold.addEventListener("click", toggle);
   title.addEventListener("click", (e) => { if (!(e.target instanceof Element && e.target.closest("a"))) toggle(); });
@@ -889,6 +906,99 @@ function itemView(id) {
   clear.addEventListener("click", () => { clearTimeout(pending.get(id)); pending.delete(id); note.value = ""; saveMine(id, { choice: "", choiceLabel: "", note: "", at: answerStamp(id) }); });
   views.set(id, v);
   return v;
+}
+// ---- a list to put in order (`rank`: [{key, title, lines}]; `rankIn`: how many stand above the line at first, all by default) ----
+// The order is the note's first line, "Order: 4, 1 | not now: 8", so it's saved, shown and submitted as every note is.
+const CUT = "|";
+function rankStart(item) { const keys = records(item.rank).map((x) => String(x.key)); const n = Number.isInteger(item.rankIn) ? item.rankIn : keys.length; return [...keys.slice(0, n), CUT, ...keys.slice(n)]; }
+function rankFrom(item, note) {
+  const start = rankStart(item), m = /^Order:([^\n]*)/.exec(note || ""); if (!m) return start;
+  const [ins, outs = ""] = m[1].split("| not now:"), known = new Set(start), seen = new Set([CUT]);
+  const take = (t) => t.split(",").map((x) => x.trim()).filter((k) => known.has(k) && !seen.has(k) && seen.add(k));
+  const a = take(ins), b = take(outs);
+  return [...a, CUT, ...b, ...start.filter((k) => !seen.has(k))];
+}
+function rankOwn(item, note) {
+  const known = new Set(records(item.rank).map((x) => String(x.key))), own = new Map(), rest = [];
+  for (const [i, line] of String(note || "").split("\n").entries()) {
+    if (!i && line.startsWith("Order:")) continue;
+    const m = /^- ([^:]+): (.*)$/.exec(line); if (m && known.has(m[1]) && !own.has(m[1])) own.set(m[1], m[2]); else rest.push(line);
+  }
+  return { own, rest: rest.join("\n") };
+}
+function rankGrow(t) { t.style.height = "auto"; if (t.scrollHeight) t.style.height = t.scrollHeight + 2 + "px"; }
+function rankLine(keys) { const c = keys.indexOf(CUT), out = keys.slice(c + 1); return "Order: " + (keys.slice(0, c).join(", ") || "none") + (out.length ? " | not now: " + out.join(", ") : ""); }
+function rankSave(id) {
+  const v = views.get(id), keys = [...v.order.children].map((li) => li.dataset.key);
+  // (under the order one line for each row with a note of its own, "- Giant hand: ..."; what else is in the box stays below)
+  const item = items.get(id), own = rankOwn(item, v.note.value), rest = own.rest;
+  const lines = [...v.order.querySelectorAll(".own")].map((t) => [t.dataset.key, t.value.replace(/\s*\n\s*/g, " ")]).filter(([, t]) => t.trim()).map(([k, t]) => "- " + k + ": " + t);
+  v.note.value = [rankLine(keys), ...lines, ...(rest ? [rest] : [])].join("\n"); rankNumbers(v); noteChanged(id);
+}
+function rankNumbers(v) {
+  let n = 0, out = false; const all = [...v.order.children];
+  for (const [i, li] of all.entries()) {
+    if (li.dataset.key === CUT) out = true; else { li.classList.toggle("is-out", out); li.querySelector(".place").textContent = out ? "" : String(++n); }
+    const [up, down] = li.querySelectorAll(".move button"); up.disabled = i === 0; down.disabled = i === all.length - 1;
+  }
+}
+function drawRank(v, id, item, interactive) {
+  const rows = records(item.rank); v.order.hidden = !rows.length || item.status === "waiting"; if (v.order.hidden) return;
+  if (changedKey(v, "rank", rows)) {
+    v.order.replaceChildren();
+    const byKey = new Map(rows.map((x) => [String(x.key), x]));
+    for (const key of rankStart(item)) {
+      const li = el("li", key === CUT ? "cut" : ""), x = byKey.get(key); li.dataset.key = key;
+      li.append(el("span", "grip"));
+      if (x) { const what = el("div", "what"); what.append(el("b", "", x.title)); for (const t of arr(x.lines)) what.append(el("span", "", t)); li.append(el("span", "place"), what); }
+      else li.append(el("span", "", item.rankCut || "Below this line: not now"));
+      const move = el("div", "move");
+      for (const [sign, by, word] of [["\u2191", -1, "up"], ["\u2193", 1, "down"]]) {
+        const b = el("button", "", sign); b.type = "button"; b.setAttribute("aria-label", "Move " + (x ? x.title : "the line") + " " + word);
+        b.addEventListener("click", () => { const o = by < 0 ? li.previousElementSibling : li.nextElementSibling; if (!o) return; if (by < 0) o.before(li); else o.after(li); rankSave(id); b.focus(); });
+        move.append(b);
+      }
+      li.append(move);
+      if (x) {
+        const own = el("textarea", "own"); own.rows = 1; own.dataset.key = key; own.placeholder = "Note"; own.setAttribute("aria-label", "Note on " + x.title);
+        own.addEventListener("input", () => { rankGrow(own); rankSave(id); });
+        own.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); own.blur(); } });
+        li.append(own);
+      }
+      // With a mouse the whole row takes hold; with a finger only its grip does, so that the page still scrolls.
+      li.addEventListener("pointerdown", (e) => {
+        if (v.order.dataset.off !== undefined || e.button || e.target.closest("button, textarea") || (e.pointerType !== "mouse" && !e.target.closest(".grip"))) return;
+        e.preventDefault(); v.held = li; li.classList.add("is-held"); let from = e.clientY;
+        const was = [...v.order.children].indexOf(li);
+        const go = (m) => {
+          if (m.pointerId !== e.pointerId) return;
+          li.style.transform = ""; const up = li.previousElementSibling, down = li.nextElementSibling, top0 = li.offsetTop, dy = m.clientY - from;
+          if (up && dy < -(up.offsetHeight / 2 + 4)) up.before(li); else if (down && dy > down.offsetHeight / 2 + 4) down.after(li);
+          from += li.offsetTop - top0; li.style.transform = "translateY(" + (m.clientY - from) + "px)";
+          const edge = 70; if (m.clientY < edge) scrollBy(0, -12); else if (m.clientY > innerHeight - edge) scrollBy(0, 12);
+        };
+        const end = (m) => {
+          if (m.pointerId !== e.pointerId) return;
+          removeEventListener("pointermove", go); removeEventListener("pointerup", end); removeEventListener("pointercancel", end);
+          li.classList.remove("is-held"); li.style.transform = ""; v.held = null;
+          if ([...v.order.children].indexOf(li) !== was) rankSave(id);
+        };
+        addEventListener("pointermove", go); addEventListener("pointerup", end); addEventListener("pointercancel", end);
+      });
+      v.order.append(li);
+    }
+  }
+  if (interactive) delete v.order.dataset.off; else v.order.dataset.off = "";
+  const { own } = rankOwn(item, v.note.value);
+  for (const t of v.order.querySelectorAll(".own")) {
+    t.disabled = !interactive; const now = own.get(t.dataset.key) || "";
+    if (document.activeElement !== t && t.value !== now) { t.value = now; rankGrow(t); }
+  }
+  if (!v.held) {
+    const want = rankFrom(item, v.note.value), have = new Map([...v.order.children].map((li) => [li.dataset.key, li]));
+    if (want.join() !== [...have.keys()].join()) for (const k of want) v.order.append(have.get(k));
+    rankNumbers(v);
+  }
 }
 function changedKey(v, name, value) { const k = JSON.stringify(value ?? null); if (v.keys[name] === k) return false; v.keys[name] = k; return true; }
 function commandBlock(text, labelText) {
@@ -1016,6 +1126,7 @@ function drawItem(id, item, rank, openCount) {
   v.clear.hidden = !interactive || !(mineCurrent && (mineCurrent.choice || mineCurrent.note));
   syncNote(v, id, (mineCurrent && mineCurrent.note) || "", mineCurrent);
   v.note.classList.toggle("has-text", v.note.value.trim() !== "");
+  drawRank(v, id, item, interactive);
   if (!open) v.saved.textContent = "";
 
   v.readLine.replaceChildren();
@@ -1065,6 +1176,7 @@ const SECTIONS = [
   { key: "person", title: "Needs you, in person", blurb: "Only what's ready for you now, each with what you'll need and a prompt to paste into the chat when you're ready." },
   { key: "urgent", title: "The three most urgent decisions", blurb: "The decisions that cost the most while they wait, with the arguments for and against. Redone at each submit and report." },
   { key: "open", title: "Open questions", blurb: "Most important first. Each says why it ranks where it does." },
+  { key: "standing", title: "Always here", blurb: "Nothing waits on these. Change them and submit whenever you like." },
   { key: "panels", title: "", blurb: "" },
   { key: "waiting", title: "Scheduled", blurb: "Not on you. Listed so you know what runs next." },
 ];
@@ -1128,10 +1240,10 @@ function renderNow() {
   const urgent = useUrgent ? open.filter(([, it]) => isDecision(it) && !it.lowPriority).slice(0, 3) : [];
   const urgentIds = new Set(urgent.map(([id]) => id));
   const rest = open.filter(([id, it]) => !inPerson(it) && !urgentIds.has(id));
-  const placed = { person, urgent, open: rest, waiting: all.filter(([, it]) => sectionOf(it) === "waiting") };
+  const placed = { person, urgent, open: rest, standing: all.filter(([, it]) => sectionOf(it) === "standing"), waiting: all.filter(([, it]) => sectionOf(it) === "waiting") };
   for (const [key, list] of Object.entries(placed)) {
     const view = sectionViews.get(key);
-    const nodes = list.map(([id, it]) => updateItem(id, it, key === "waiting" ? 0 : ranks.get(id), open.length));
+    const nodes = list.map(([id, it]) => updateItem(id, it, key === "waiting" || key === "standing" ? 0 : ranks.get(id), open.length));
     place(view.list, nodes);
     view.count.textContent = String(list.length);
     view.root.hidden = key === "open" ? open.length > 0 && list.length === 0 : list.length === 0;

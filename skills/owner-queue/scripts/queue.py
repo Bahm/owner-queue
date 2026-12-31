@@ -235,14 +235,16 @@ def records(value):
 # The fields the page reads (a test keeps these in step with the page), and the misnamings seen so far.
 ITEM_FIELDS = {"ref", "id", "title", "ask", "context", "status", "group", "for", "choices", "secondOpinion", "pick", "priority",
                "priorityReason", "lowPriority", "blocking", "askedAt", "due", "effort", "cost", "undo", "unblocks", "outcome", "read",
-               "reasked", "takenAt", "order", "needs", "steps", "prompt", "input", "source", "history", "details"}
+               "reasked", "takenAt", "order", "needs", "steps", "prompt", "input", "source", "history", "details", "rank", "rankIn", "rankCut", "standing"}
 # What the session writes in a question's file, so what an edit replaces. The rest is the script's (status, times,
 # history, replies) or close's and wait's (outcome, undo, due).
 EDIT_FIELDS = ("ask", "context", "details", "group", "for", "choices", "secondOpinion", "pick", "priority", "priorityReason",
-               "lowPriority", "blocking", "effort", "cost", "unblocks", "needs", "steps", "prompt", "input", "source")
+               "lowPriority", "blocking", "effort", "cost", "unblocks", "needs", "steps", "prompt", "input", "source", "rank",
+               "rankIn", "rankCut", "standing")
+RANK_FIELDS = {"key", "title", "lines"}
 CHOICE_FIELDS = {"key", "label", "primary", "pros", "cons", "cost"}
 STEP_FIELDS = {"text", "command"}
-LIST_FIELDS = {"choices": '{"key": "a", "label": "…"}', "steps": '{"text": "…"}', "history": '{"who": "…", "note": "…", "at": "…"}'}
+LIST_FIELDS = {"rank": '{"key": "Sea", "title": "The sea"}', "choices": '{"key": "a", "label": "…"}', "steps": '{"text": "…"}', "history": '{"who": "…", "note": "…", "at": "…"}'}
 MISNAMED = {"options": "choices", "detail": "context", "details": "context", "description": "context", "question": "ask",
             "reason": "priorityReason", "id": "key", "text": "label", "pro": "pros", "con": "cons"}
 
@@ -420,6 +422,38 @@ def note_readers(state, uids):
         save_state(state)
 
 
+def lint_rank(ref, item, errors, warnings):
+    """A list to put in order: the page writes the order into the note as "Order: A, B | not now: C", then "- A: note"."""
+    rows = records(item.get("rank"))
+    for x in rows:
+        unread_fields(f"{ref}/{x.get('key')}", x, RANK_FIELDS, warnings)
+    keys = [x.get("key") for x in rows]
+    if any(not (isinstance(k, str) and k.strip() == k and k) or re.search(r"[,|:\n]", k) for k in keys) or len(keys) != len(set(map(str, keys))):
+        errors.append(f"{ref}: every row of `rank` needs a unique `key` in plain words, without a comma, colon, | or line break: "
+                      "the order is written into the note with them.")
+    if any(not (isinstance(x.get("title"), str) and x["title"].strip()) for x in rows):
+        errors.append(f"{ref}: every row of `rank` needs a `title`.")
+    if any(x.get("lines") is not None and not (isinstance(x["lines"], list) and all(isinstance(t, str) for t in x["lines"])) for x in rows):
+        errors.append(f"{ref}: a `rank` row's `lines` must be a list of sentences.")
+    n = item.get("rankIn")
+    if n not in (None, {"__delete__": True}) and not (type(n) is int and 0 <= n <= len(rows)):
+        errors.append(f"{ref}: `rankIn` is how many rows stand above the line, a whole number from 0 to {len(rows)}.")
+
+
+def ranked(item, note):
+    """The rows of `rank` in the order the note gives, and how many stand above the line. None without an order. A row
+    the note doesn't name (added since) goes below the line, as on the page."""
+    m = re.match(r"Order:([^\n]*)", str(note or ""))
+    rows = {x["key"]: x for x in records(item.get("rank")) if isinstance(x.get("key"), str)}
+    if not m or not rows:
+        return None
+    above, _, below = m.group(1).partition("| not now:")
+    take = lambda text: [k for k in dict.fromkeys(t.strip() for t in text.split(",")) if k in rows]
+    first = take(above)
+    rest = [k for k in take(below) if k not in first]
+    return [rows[k] for k in [*first, *rest, *(k for k in rows if k not in first and k not in rest)]], len(first)
+
+
 def lint_item(item, state=None):
     errors, warnings = [], []
     ref = item.get("ref") or item.get("id") or "(new)"
@@ -437,6 +471,13 @@ def lint_item(item, state=None):
         if value is not None and not (isinstance(value, list) and all(isinstance(x, dict) for x in value)):
             errors.append(f"{ref}: `{field}` must be a list of objects, such as [{example}]: the page shows nothing else.")
     unread_fields(ref, item, ITEM_FIELDS, warnings)
+    lint_rank(ref, item, errors, warnings)
+    standing = item.get("standing") is True
+    if item.get("standing") not in (None, True, False, {"__delete__": True}):
+        errors.append(f"{ref}: `standing` is true or left out.")
+    if standing and (isinstance(item.get("blocking"), str) or item.get("group") == "yours"):
+        errors.append(f"{ref}: nothing waits on a `standing` card, so it can't be `blocking` or a step only they can take. "
+                      "Ask what holds up work as a question of its own.")
     choices = records(item.get("choices"))
     steps = records(item.get("steps"))
     for c in choices:
@@ -454,11 +495,13 @@ def lint_item(item, state=None):
             first = str(item["ask"]).strip().split("\n")[0]
             if len(first) > 220:
                 warnings.append(f"{ref}: the ask's first line is {len(first)} characters. Lead with the question in one short sentence; put the rest in `context`.")
-        if not isinstance(item.get("priority"), int) or item["priority"] < 1:
+        if standing:
+            pass   # unranked, and a note alone answers it
+        elif not isinstance(item.get("priority"), int) or item["priority"] < 1:
             errors.append(f"{ref}: an open question needs `priority` (1 is first).")
-        if not str(item.get("priorityReason", "")).strip():
+        if not standing and not str(item.get("priorityReason", "")).strip():
             errors.append(f"{ref}: an open question needs `priorityReason`: one sentence on what waiting costs.")
-        if item.get("group") != "yours" and len(choices) < 2:
+        if not standing and item.get("group") != "yours" and len(choices) < 2:
             # Every open point is a decision with options (SKILL.md); one went out with none.
             errors.append(f"{ref}: an open question needs at least two `choices` to pick from, each with `pros` and `cons`. "
                           "A step only they can take is `group: \"yours\"`, with `steps` or a `prompt`.")
@@ -1248,6 +1291,11 @@ def cmd_ask(a):
         warnings.append(f"{item.get('ref') or doc_id}: this queue's published page predates the \"Blocking\" chip, so it won't "
                         "show yet. The session that owns the queue republishes it (`queue.py render`, Artifact publish, "
                         "`queue.py published`).")
+    for field, what in (("rank", "a list to put in order (`rank`)"), ("standing", "the \"Always here\" section (`standing`)")):
+        if item.get(field) and item[field] != {"__delete__": True} and not page_has(state, field):
+            warnings.append(f"{item.get('ref') or doc_id}: " + (ADOPTED.format(what=what) if page_unknown(state) else
+                            f"this queue's published page predates {what}, so it won't show yet. The session that owns the queue "
+                            "republishes it (`queue.py render`, Artifact publish, `queue.py published`)."))
     shown = reading_load(state, a, new, doc_id, item, errors, warnings)
     if not report(errors, warnings):
         die("Not written: fix the errors above.")
@@ -1947,6 +1995,7 @@ def cmd_take_in(a):
             lint_path(f"{item_id} {flag}", text, errors)
     if not report(errors, owed_steps(state, [(f"{i} --outcome", t) for i, t in plans.items()]), checklist=False):
         die("Nothing written.")
+    standing = {}   # item id -> the newest answer to a card that stays
     marks = {}   # item id -> its `read` map: input answers on a question someone else decides, marked read
     for uid, item_id, ans, what in take_in_plan(root, items, people, uids, owner, a.unsubmitted or ()):
         if what == "free":
@@ -1978,6 +2027,9 @@ def cmd_take_in(a):
         if what == "again":
             again.add(item_id)   # saved after take-in: stamped again, so `answers` lists it once
         taken.setdefault(item_id, uid)
+        if items[item_id].get("standing") is True and items[item_id].get("status", "open") == "open":
+            newest = standing.get(item_id)
+            standing[item_id] = ans if newest is None or earlier(newest.get("at"), ans.get("at")) else newest
     # A question closed with a status the page doesn't know: taken in (takenAt), so it's done; the page showed it open.
     stray_status = unknown_status(items)
     repair = [i for i, it in stray_status.items() if it.get("takenAt") and i not in taken]
@@ -1993,8 +2045,24 @@ def cmd_take_in(a):
             f"add --pins \"{' '.join(f'receipts/{n}=?' if n.startswith('u_') else f'{n}=?' for n in need)}\"" +
             ("" if receipts_listed or not unread else f". No receipts/ under {root}: {list_how(root, '`receipts`')} for "
              f"their versions. If db_list finds none, record that: `queue.py listed {root} receipts --next-cursor \"\"`, with no file."))
-    refs = []
+    refs, stay = [], []
+    for item_id, ans in standing.items():
+        # It stays open. Asked again as of the listing, so this answer reads as an earlier one and one typed since still
+        # counts; never before the answer itself, whose device's clock may run ahead.
+        asked = max(read_at, parse_time(real_time(ans.get("at"))) + dt.timedelta(milliseconds=1))
+        data = {"askedAt": stamp(asked)}
+        order = ranked(items[item_id], ans.get("note"))
+        if order:
+            data["rank"], data["rankIn"] = order
+        if plans.get(item_id):
+            data["outcome"] = plans[item_id]
+        if item_id in marks:
+            data["read"] = marks[item_id]
+        out.add("update", "items", item_id, data, pins[item_id])
+        stay.append(items[item_id].get("ref") or item_id)
     for item_id in taken:
+        if item_id in standing:
+            continue
         data = {"status": "done", "takenAt": stamp(read_at), "order": int(t.timestamp()), **{f: {"__delete__": True} for f in OPEN_FIELDS}}
         if plans.get(item_id):
             data["outcome"] = plans[item_id]
@@ -2030,6 +2098,8 @@ def cmd_take_in(a):
     # "Claude took in your answers on <time>".
     print(f"Closes {len(refs)} answered question{'s' * (len(refs) != 1)}" + (f" ({', '.join(refs)})" if refs else "") +
           (f", receipts for {', '.join(read)}" if read else "") + (f", {len(kept)} Anything else saved and cleared" if kept else "") + ".")
+    if stay:
+        print(f"Read, and still on the page: {', '.join(stay)}. A list comes back in the order they gave.")
     if again:
         print("Taken in again: " + ", ".join(items[i].get("ref") or i for i in sorted(again)) + ", answered after they were taken in "
               "(a save already on its way when they closed). Act on that answer as on any other; --outcome replaces the old outcome.")
@@ -2298,7 +2368,7 @@ def cmd_status(a):
         print(f"Open questions in the newest listing ({listing}):" + ("" if open_ else " none"))
         for i, it in open_:
             tags = [t for t, on in (("Blocking", isinstance(it.get("blocking"), str)), ("low priority", it.get("lowPriority")),
-                                     (shown_status(it.get("status")), it.get("status") not in (None, "open"))) if on]
+                                     ("always here", it.get("standing") is True), (shown_status(it.get("status")), it.get("status") not in (None, "open"))) if on]
             print(f"- {it.get('ref') or i} (priority {it.get('priority', '?')}{', ' + ', '.join(tags) if tags else ''}): "
                   f"{strip_tags(str(it.get('title') or '')).strip()[:100]}")
 

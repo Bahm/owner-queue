@@ -190,6 +190,69 @@ class PageTest(unittest.TestCase):
         self.assertEqual(p.locator(".chip.blocking").count(), 1, "only open questions wear it")
         self.assertNotIn("Stale", p.locator("body").inner_text())
 
+    # ---- a list to put in order, and a card that always stays ----
+    def ordered(self, **extra):
+        data = seed()
+        data["items/g8"] = {"ref": "G8", "title": "Order of work", "ask": "What comes first?", "status": "open", "askedAt": iso(60),
+                            "rank": [{"key": "Sea", "title": "The sea", "lines": ["Two days."]}, {"key": "Trees", "title": "The trees"},
+                                     {"key": "Clouds", "title": "<b>Clouds</b>"}], "rankIn": 2, "standing": True, **extra}
+        return data
+
+    def rows(self):
+        return self.page.locator("#item-g8 .rank li").evaluate_all("(all) => all.map((x) => x.dataset.key)")
+
+    def saved_note(self, start):
+        self.page.wait_for_function("(t) => ((window.__mock.get('people/u_owner/answers/g8') || {}).note || '').startsWith(t)", arg=start)
+        return self.store("people/u_owner/answers/g8")["note"]
+
+    def test_a_standing_card_waits_for_nobody(self):
+        # A list kept on the page for good counted as a question: it wore "Blocking" and kept "Needs you" above zero.
+        p = self.open()
+        before = self.text("#tally"), self.text("#plabel")
+        self.ctx.close()
+        p = self.open(self.ordered(priority=1, blocking="Left over from when it was a question."))
+        self.assertEqual((self.text("#tally"), self.text("#plabel")), before)
+        self.assertEqual(p.locator("#section-standing .item .ref").all_inner_texts(), ["G8"])
+        self.assertEqual(p.locator("#section-urgent .item .ref").all_inner_texts(), ["G1", "G2", "G3"])
+        self.assertIn("priority 1 of 5", self.text("#item-g1 .priority").lower())
+        self.assertFalse(p.locator("#item-g8 .priority").is_visible())
+        self.assertEqual(p.locator("#item-g8 .chip.blocking").count(), 0)
+
+    def test_no_standing_section_without_a_standing_card(self):
+        p = self.open()
+        self.assertFalse(p.locator("#section-standing").is_visible())
+        self.assertEqual(p.locator(".rank:visible").count(), 0, "a question without `rank` shows no list")
+
+    def test_the_order_is_dragged_and_saved_in_the_note(self):
+        p = self.open(self.ordered())
+        self.assertEqual(self.rows(), ["Sea", "Trees", "|", "Clouds"])
+        self.assertIn("<b>Clouds</b>", self.text("#item-g8 .rank"), "a title is shown as text")
+        row = p.locator("#item-g8 .rank li[data-key=Clouds]"); row.scroll_into_view_if_needed(); self.still()
+        first = p.locator("#item-g8 .rank li[data-key=Sea]").bounding_box(); at = row.locator(".what").bounding_box()
+        p.mouse.move(at["x"] + 20, at["y"] + 8); p.mouse.down(); p.mouse.move(at["x"] + 20, first["y"] - 4, steps=30); p.mouse.up()
+        self.assertEqual(self.rows(), ["Clouds", "Sea", "Trees", "|"])
+        self.assertEqual(self.saved_note("Order: Clouds"), "Order: Clouds, Sea, Trees")
+        p.reload(); self.view = p.main_frame; self.settle()
+        self.assertEqual(self.rows(), ["Clouds", "Sea", "Trees", "|"], "the order given is still there")
+
+    def test_the_order_by_buttons_with_a_note_on_a_row(self):
+        p = self.open(self.ordered())
+        p.get_by_role("button", name="Move The trees down", exact=True).click()
+        self.assertEqual(self.saved_note("Order: Sea |"), "Order: Sea | not now: Trees, Clouds")
+        p.get_by_label("Note on The sea").fill("rolls: not waves")
+        p.wait_for_function("() => (window.__mock.get('people/u_owner/answers/g8').note || '').includes('rolls')")
+        self.assertEqual(self.saved_note("Order:"), "Order: Sea | not now: Trees, Clouds\n- Sea: rolls: not waves")
+
+    def test_an_order_from_an_earlier_round_gives_way_to_the_new_list(self):
+        data = self.ordered(askedAt=iso(1))
+        data["people/u_owner/answers/g8"] = {"note": "Order: Trees, Sea | not now: Clouds", "at": iso(30)}
+        self.open(data)
+        self.assertEqual(self.rows(), ["Sea", "Trees", "|", "Clouds"])
+
+    def test_a_list_fits_a_phone(self):
+        p = self.open(self.ordered(), width=375, height=800, touch=True)
+        self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), 375)
+
     def test_more_detail_folds_the_evidence(self):
         # What a careful reader might check folds under "More detail", so the question reads in a minute,
         # without losing context.

@@ -41,6 +41,8 @@ A record is capped at 256 KiB. Questions stay small, and pictures go in files be
 | `priority`, `priorityReason` | "Priority n of m" and what waiting costs. Open questions only |
 | `lowPriority` | A "Low priority" chip; never among the three most urgent |
 | `blocking` | What work waits on the answer now or soon, and when. While open: a solid "Blocking" chip and a row with its text, sorted ahead of the rest, so first among the three most urgent. `ask` refuses it empty, not text, or with `lowPriority`; `"blocking": null` on an edit takes it off; `close`, `wait` and `take-in` delete it |
+| `rank`, `rankIn`, `rankCut` | A list to put in order: `[{key, title, lines?}]`, dragged by mouse or by its grip on a phone, or moved with its arrow buttons, each row with a note of its own. `rankIn`: how many rows start above the dashed line (default all); `rankCut`: the line's text (default "Below this line: not now"). The order is saved as the note's first line, `Order: Sea, Trees \| not now: Clouds`, and a row's note as `- Sea: …`, so keys are plain words without a comma, colon or \| |
+| `standing` | `true`: a card that always stays, under "Always here". It takes answers at any time and nothing waits on it: no priority, not among the urgent, not in "Needs you" or the progress bar; `ask` refuses it with `blocking` or `yours`. It needs no `choices`. `take-in` leaves it open, with its `rank` in the order given; `close` ends it |
 | `askedAt` | Not shown. Answers older than it are an earlier round: shown under Previous answers, not as current |
 | `due` | Chip, e.g. "Oct 20" |
 | `effort`, `cost`, `undo`, `unblocks`, `outcome` | Labelled rows. `cost` is the cost to build: work and tokens. `outcome` is what was done about the answers |

@@ -1548,6 +1548,40 @@ class QueueScript(unittest.TestCase):
         self.assertIn("No people/ records", r.stderr, "without the owner's record no Submit is seen")
         self.assertEqual(self.writes(r), [])
 
+    ORDER = {"title": "Order of work", "ask": "What comes first?", "standing": True, "rankIn": 2,
+             "rank": [{"key": "Sea", "title": "The sea"}, {"key": "Trees", "title": "The trees"}, {"key": "Clouds", "title": "The clouds"}]}
+
+    def test_a_standing_list_needs_no_priority_or_choices(self):
+        self.init()
+        r = self.run_q("ask", "t", self.item_file(self.ORDER))
+        self.assertNotIn("doesn't read", r.stdout + r.stderr)
+        for wrong, says in (({"blocking": "The next build."}, "nothing waits"), ({"group": "yours"}, "nothing waits"), ({"rankIn": 4}, "rankIn"),
+                            ({"rank": [{"key": "a, b", "title": "x"}]}, "comma"), ({"rank": [{"key": "a"}]}, "title"),
+                            ({"rank": [{"key": "a", "title": "x"}, {"key": "a", "title": "y"}]}, "unique"), ({"standing": "yes"}, "true")):
+            r = self.run_q("ask", "t", self.item_file({**self.ORDER, **wrong}), ok=False)
+            self.assertNotEqual(r.returncode, 0, wrong)
+            self.assertIn(says, r.stdout + r.stderr, wrong)
+
+    def test_take_in_leaves_a_standing_list_open_in_the_order_given(self):
+        self.init()
+        d = self.tmp / "dump"
+        def put(path, body):
+            p = d / f"{path}.json"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(body))
+        put("items/g1", {**self.ORDER, "ref": "G1", "status": "open", "askedAt": iso(60)})
+        put("items/g2", {**GOOD, "ref": "G2", "status": "open", "askedAt": iso(60)})
+        put("people/u_owner", {"submittedAt": iso(5)})
+        put("receipts/u_owner", {"readAt": iso(50)})
+        put("people/u_owner/answers/g1", {"note": "Order: Clouds, gone, Sea | not now: Trees\n- Sea: soon", "at": iso(30)})
+        put("people/u_owner/answers/g2", {"choice": "16", "note": "", "at": iso(30)})
+        r = self.run_q("take-in", "t", d, "--pins", "G1=3 G2=1 receipts/u_owner=5")
+        body = {x["doc_id"]: json.loads(Path(x["file_path"]).read_text(encoding="utf-8")) for x in self.writes(r) if x["collection"] == "items"}
+        self.assertEqual(body["g2"]["status"], "done")
+        self.assertNotIn("status", body["g1"], "it stays open")
+        self.assertEqual([x["key"] for x in body["g1"]["rank"]], ["Clouds", "Sea", "Trees"])
+        self.assertEqual(body["g1"]["rankIn"], 2)
+        self.assertGreater(body["g1"]["askedAt"], iso(30), "this answer now reads as an earlier one")
+        self.assertIn("still on the page: G1", r.stdout)
+
     def test_take_in_closes_answered_questions_first(self):
         self.init()
         d = self.tmp / "dump"
