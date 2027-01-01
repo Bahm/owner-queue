@@ -1,5 +1,5 @@
 // A stand-in for claude.ai's window.claude (db, user, downloads) for the page tests. The store lives in
-// sessionStorage, so it survives a reload the way the real one does. Seed it with sessionStorage __mockdb (path -> record) and __mockcfg ({me, isOwner, names, noDb, downloads}).
+// sessionStorage, so it survives a reload the way the real one does. Seed it with sessionStorage __mockdb (path -> record) and __mockcfg ({me, isOwner, names, noDb, downloads, comments}).
 (() => {
   if (window !== window.top && window.name !== "queue") return;     // not inside a test build's iframe, only the queue's own
   const KEY = "__mockdb";
@@ -68,6 +68,20 @@
     canEdit: async () => true,
     profiles: async (ids) => Object.fromEntries([].concat(ids).map((id) => [id, { id, name: (cfg.names || {})[id] || "" }])),
   };
+  // As claude.ai: a comment goes to Claude only soon after a real press. __sendFail (a code) refuses it, __canSend (as
+  // no_session) says why it can't go, __sendHold (a
+  // promise) keeps it waiting, as while the viewer is asked whether the page may comment as them.
+  const comments = {
+    canSendToClaude: async () => window.__canSend || "available",
+    anchorFor: async (e) => { if (!e || !e.isConnected) throw { code: "invalid" }; return { path: "#" + e.id, x: 0, y: 0 }; },
+    sendToClaude: async (t) => {
+      if (!navigator.userActivation.isActive || window.__canSend) throw { code: "claude_unavailable" };
+      if (window.__sendHold) await window.__sendHold;
+      if (window.__sendFail) throw { code: window.__sendFail };
+      window.__sent = (window.__sent || []).concat([{ ...clone(t), submittedAt: (data["people/" + (cfg.me || "u_owner")] || {}).submittedAt }]);
+      return { threadId: "t1", commentId: "c1" };
+    },
+  };
   window.__mock = {
     set(path, d) { data[path] = clone(d); save(); notify(path); },
     del(path) { delete data[path]; save(); notify(path); },
@@ -76,6 +90,8 @@
   };
   window.claude = {
     use: async (name) => {
+      (window.__used = window.__used || []).push(name);
+      if (name === "comments") return cfg.comments ? comments : null;
       if (name === "db") return cfg.noDb ? null : db;
       if (name === "user") return user;
       if (name === "downloads") return cfg.downloads ? { save: async (x) => { if (window.__saveFail) throw window.__saveFail; window.__saved = x.filename; window.__savedData = x.data; } } : null;

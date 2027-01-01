@@ -55,7 +55,12 @@ By default, Submit wakes nothing: you tell a session. Two flags, set per queue, 
 - `--unsafe-unattended-wake`: your submit wakes the session with nobody at the laptop.
 - `--unsafe-collaborator-wake`, together with the first: anyone's submit wakes it.
 
-The waking is done by `queue_watch.py`, which reads the copy of the queue open in Claude Desktop on your laptop. It counts only marks from the queue's own page. Before acting, the session checks that the live page is still the version it published.
+A submit wakes the session in two ways, since either can miss one:
+
+- **A comment to Claude**, for your own submits. It works from any device, with nothing open on the laptop but the session. The page needs claude.ai's permission to comment as you, and claude.ai asks you for it once. A session can stop listening after some hours or a lost connection; if nothing happens, tell it.
+- **`queue_watch.py`**, which reads the copy of the queue open in Claude Desktop on your laptop. It counts only marks from the queue's own page.
+
+Before acting, the session checks that the live page is still the version it published.
 
 ## How it works
 

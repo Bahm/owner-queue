@@ -748,6 +748,29 @@ class QueueScript(unittest.TestCase):
         cfg = json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8"))
         self.assertEqual(cfg["unsafe"], {"unattendedWake": False, "collaboratorWake": False})
 
+    def test_only_a_queue_with_the_wake_on_may_comment(self):
+        """The owner's Submit wakes the session with a comment, which lets the page post as them: only where they turned the
+        wake on (O37, 1 January 2027)."""
+        self.init()
+        caps = lambda *slug: json.loads(self.run_q("capabilities", *slug).stdout)
+        self.assertEqual(caps("t"), caps())
+        self.assertNotIn("comments", caps("t"))
+        self.assertNotIn("comments", self.run_q("render", "t").stdout)
+        r = self.run_q("config", "t", "--unsafe-unattended-wake", "--version", "2")
+        for said in ("`comments` permission", "queue.py capabilities t", "`watch` on the slug", "queue_watch.py --key t-"):
+            self.assertIn(said, r.stdout)
+        self.assertNotIn("predates", r.stdout, "init's page sends it")
+        self.assertEqual(caps("t"), {**caps(), "comments": {}})
+        self.assertNotIn("comments", caps(), "no other queue gets it")
+        self.assertIn("After publishing, the page needs the `comments` permission", self.run_q("render", "t").stdout)
+        state = self.tmp / "owner-queue/t/state.json"
+        s = json.loads(state.read_text(encoding="utf-8")); s["publishedTemplate"] = "000000000000"; state.write_text(json.dumps(s))   # an older page
+        self.assertIn("predates it", self.run_q("config", "t", "--eyebrow", "x", "--version", "3").stdout)
+        r = self.run_q("config", "t", "--safe", "--version", "4")
+        self.assertIn("take the page's `comments` permission off", r.stdout)
+        self.assertNotIn("comments", caps("t"))
+        self.assertNotIn("comments", self.run_q("config", "t", "--safe", "--version", "5").stdout, "said once, when it goes off")
+
     def test_delegate(self):
         self.init()
         r = self.run_q("config", "t", "--delegate", "how their own questions are worded", "--version", "2")

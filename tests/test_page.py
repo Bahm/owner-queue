@@ -426,7 +426,7 @@ class PageTest(unittest.TestCase):
                         "l-read": {**good, "read": {"u_owner": v}}, "l-pros": {**good, "choices": [{**good["choices"][0], "pros": [v]}]}})
             data.update({"items/" + k: rec for k, rec in bad.items()})
             data.update({"feed/w": v, "feed/h": {"at": iso(2), "html": v}, "feed/a": {"at": v, "html": "odd time"}, "people/u_w": v,
-                         "people/u_des": {"submittedAt": v, "lastAnswerAt": v}, "people/u_owner": {"submittedAt": v, "lastAnswerAt": v},
+                         "people/u_des": {"submittedAt": v, "lastAnswerAt": v}, "people/u_owner": {"submittedAt": v, "lastAnswerAt": v, "wokeFor": v},
                          "receipts/u_owner": {"readAt": v}, "receipts/u_des": v, "people/u_des/answers/g3": v,
                          "people/u_des/answers/anything-else": {"note": v, "at": v}})
             for who in ("u_des", "u_owner"):
@@ -751,6 +751,70 @@ class PageTest(unittest.TestCase):
         self.assertTrue(mark["ready"])
         self.assertEqual(mark["by"], "u_owner")
 
+    def wake_on(self, collaborators=False):
+        data = seed()
+        data["config/page"]["unsafe"] = {"unattendedWake": True, "collaboratorWake": collaborators}
+        return data
+
+    def test_the_owners_submit_sends_claude_a_comment(self):
+        """The wake needed the queue open in Claude Desktop, so a Submit from the owner's phone woke nothing unless it was
+        (O37, 1 January 2027)."""
+        p = self.open(self.wake_on(), cfg={"comments": True})
+        p.fill("#note-g1", "a private answer")
+        p.click("#submitBtn")
+        p.wait_for_function("(window.__sent || []).length"); self.settle()
+        sent = p.evaluate("window.__sent")
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["submittedAt"], self.store("people/u_owner")["submittedAt"], "sent once the submit is stored, not before")
+        self.assertEqual(sent[0]["anchor"]["path"], "#submitBtn")
+        self.assertNotIn("private", sent[0]["text"], "the answers stay in the store")
+        self.assertIn("A comment was sent to wake Claude", self.text("#submitLine"))
+        self.assertIn("tell your Claude session", self.text("#submitLine"), "a session can stop listening without a word")
+        self.assertTrue(json.loads(p.evaluate("localStorage.getItem('owner-queue:test-1234:submitted')"))["ready"], "the watcher's mark stays as a backup")
+        p.reload(); self.view.wait_for_selector("#section-open", state="attached"); self.settle()
+        self.assertIn("A comment was sent to wake Claude", self.text("#submitLine"), "still said after a reload")
+        self.assertEqual(p.evaluate("(window.__sent || []).length"), 0, "a reload sends nothing")
+
+    def test_only_the_owner_with_the_wake_on_sends_a_comment(self):
+        for name, data, cfg in (("the wake is off", seed(), {"comments": True}),
+                                ("a collaborator", self.wake_on(True), {"comments": True, "me": "u_des", "isOwner": False}),
+                                ("no permission yet", self.wake_on(), {})):
+            with self.subTest(name):
+                p = self.open(data, cfg=cfg)
+                p.click("#submitBtn"); self.settle()
+                self.assertTrue(self.store("people/" + cfg.get("me", "u_owner"))["submittedAt"])
+                self.assertEqual(p.evaluate("(window.__sent || []).length"), 0)
+                self.assertNotIn("comment", self.text("#submitLine"))
+                if name != "no permission yet":
+                    self.assertNotIn("comments", p.evaluate("window.__used"), "the page never even asks for it")
+                self.ctx.close()
+
+    def test_a_wake_comment_that_does_not_go(self):
+        p = self.open(self.wake_on(), cfg={"comments": True})
+        p.evaluate("() => { window.__sendHold = new Promise((r) => { window.__release = r; }); }")
+        p.click("#submitBtn"); self.settle()
+        self.assertIn("allow it", self.text("#submitLine"), "claude.ai may be asking for the permission")
+        self.assertTrue(p.locator("#submitBtn").is_enabled(), "nothing waits on that")
+        p.evaluate("window.__sendFail = 'consent_required'; window.__release()"); self.settle()
+        line = self.text("#submitLine")
+        self.assertIn("wasn't sent: this page isn't allowed to comment as you", line)
+        self.assertIn("tell your Claude session", line)
+        self.assertTrue(self.store("people/u_owner")["submittedAt"], "the submit itself stands")
+        p.evaluate("window.__sendFail = null; window.__sendHold = null; window.__canSend = 'no_session'")
+        p.click("#submitBtn"); self.settle()
+        self.assertIn("no Claude session is listening", self.text("#submitLine"))
+        p.evaluate("window.__canSend = null")
+        p.click("#submitBtn"); p.wait_for_function("(window.__sent || []).length"); self.settle()
+        self.assertIn("A comment was sent", self.text("#submitLine"), "pressing Submit again tries again")
+
+    def test_a_submit_that_fails_wakes_nobody(self):
+        p = self.open(self.wake_on(), cfg={"comments": True})
+        p.evaluate("window.__mockFailPath = 'people/u_owner/answers/g1'")
+        p.fill("#note-g1", "typed just before submitting")
+        p.click("#submitBtn"); self.settle()
+        self.assertIn("Not submitted", self.text("#status"))
+        self.assertEqual(p.evaluate("(window.__sent || []).length"), 0)
+
     def test_collaborator_wake_flag(self):
         data = seed()
         data["config/page"]["unsafe"] = {"unattendedWake": True, "collaboratorWake": True}
@@ -865,6 +929,9 @@ class PageTest(unittest.TestCase):
         self.assertTrue(p.locator("#item-g1 .opts").is_hidden(), "a fold is remembered in this browser")
         p.locator("#item-g1 h3").click()
         self.assertTrue(p.locator("#item-g1 .opts").is_visible())
+        # Anything else takes its full height a frame after it's scrolled into place. A click in that frame, which only a
+        # test is fast enough for, pressed the button and let go beside it (about 1 run in 100 on a busy machine).
+        p.locator("#feedFold").scroll_into_view_if_needed(); self.still()
         p.locator("#feedFold").click()
         self.assertTrue(p.locator("#feed-list").is_hidden())
         self.assertEqual(p.locator("#feed-count").inner_text(), "2")

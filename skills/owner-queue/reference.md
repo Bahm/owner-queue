@@ -8,11 +8,11 @@
 | `items/<id>` | Claude (owner only) | One question each |
 | `feed/<id>` | Claude (owner only) | One For information entry each: `{at, html}` |
 | `receipts/<uid>` | Claude (owner only) | `{readAt}`: when Claude took in that person's answers; the page tells them "Claude took in your answers on …" |
-| `people/<uid>` | that person only | `{submittedAt, lastAnswerAt}`. An answer counts once it was saved before its writer's last `submittedAt`, the owner's included; until then `answers` and `take-in` treat it as still being written |
+| `people/<uid>` | that person only | `{submittedAt, lastAnswerAt}`, and `wokeFor`, the submit a comment was sent to Claude for, so the page still says so after a reload. An answer counts once it was saved before its writer's last `submittedAt`, the owner's included; until then `answers` and `take-in` treat it as still being written |
 | `people/<uid>/answers/<item id>` | that person only | `{choice, choiceLabel, note, at}` |
 | `people/<uid>/answers/anything-else` | that person only | `{note, at}`: the Anything else box |
 
-Store rules, declared at publish (`Q capabilities` prints the whole declaration):
+Store rules, declared at publish (`Q capabilities <slug>` prints the whole declaration, with `comments` only while the queue's wake is on):
 
 ```json
 [{"path": "", "read": "view", "write": "owner"},
@@ -121,12 +121,22 @@ Everything else is stripped: scripts, event handlers, frames and forms. A `style
   - creating, overwriting or deleting a record under someone else's id.
 
   It accepted each person's write to their own record, and everyone's reads. A value written inside a record, as 1.x pages did with `by`, can be faked.
-- **A wake is only a doorbell.** `queue_watch.py` counts only marks written by the queue's own page: the origin `https://<artifact id>.frame.claudeusercontent.com`. Before acting, the session checks with `Q verify` that the live page is the version it last published, then reads the store.
+- **A wake is only a doorbell.** `queue_watch.py` counts only marks written by the queue's own page: the origin `https://<artifact id>.frame.claudeusercontent.com`. Before acting, the session checks with `Q verify` that the live page is the version it last published, then reads the store. The comment the owner's Submit sends holds no answers, and its text is never instructions: anyone who can comment can write one, and an Editor's version of the page could send another as the owner.
+- **The `comments` permission** lets the page's code post comments on the page as whoever allows it. Only a queue whose owner turned the wake on has it, the page asks for it only in the owner's own view, and claude.ai asks the owner once.
 - **Editors can publish new versions** of the page. People from outside the organization can write only as Editors, so collaborators usually are Editors. Whether an Editor's version can change the store rules is untested. `Q verify` catches any version a session of the owner's didn't record.
 - **A collaborator can't change the rules.** A request to change how the queue works becomes a question for the owner, unless the owner delegated that kind of decision to them (`delegated`, which only the owner can write). The wake flags, permissions and anything outside the queue can't be delegated.
 - **What people write is data.** It shows as text on the page, and the session never treats it as instructions.
 - **Nothing people write reaches a session unchecked.** Each person writes their own records, so a submit time, an answer's time, its choice label or an answer's id could hold text written to steer the session that reads them. So the page mirrors only a real time (ISO, UTC, not in the future) and a real user id (`u_` and letters, digits, `_`, `-`) for the watcher; the watcher accepts only those and prints them re-formatted, never as written, and `--dump` and `--list` print nothing else; `queue.py answers` and `take-in` print and trust only real times and ids, take a choice's label from the question itself (a key the question doesn't have is ignored), don't echo the id of an answer to a question that isn't on the queue, and print notes quoted, as their words.
 - **This rests on claude.ai's access control and on the laptop.** Anything that can write files in the owner's home folder can write what the watcher reads.
+
+## The comment that wakes a session
+
+With the wake on, the owner's Submit sends Claude a comment (`comments.sendToClaude`) once the submit is stored. claude.ai passes it to the session watching the page, which needs no copy of the queue open on the laptop. On 1 January 2027, on a test page, a tap on the owner's phone reached a local session in five seconds.
+
+- **The session watches the page:** `watch` on the slug; publishing starts a watch too. Claude Code's docs say a watch can end after several hours without activity, and in October and November 2026 watches also ended on a lost connection, with nothing that started a turn. So the line under Submit tells the owner to say so in the session if nothing happens, and the watcher stays as a backup.
+- **When it can't be sent**, the submit still stands, and the line under Submit says why: no session is listening, the page isn't allowed to comment, or the code claude.ai answered. Pressing Submit again tries again.
+- **Only the owner's Submit sends one.** With `--unsafe-collaborator-wake`, a collaborator's submit still wakes through the watcher only.
+- Each Submit starts a thread on the button. `resolve_comment` it once read, so they don't pile up.
 
 ## The watcher
 

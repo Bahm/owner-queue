@@ -33,7 +33,7 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
     queue.py clear-free SLUG UID --version N      empty someone's "Anything else" once taken in
     queue.py lint FILE...                         check questions or feed entries against the rules
     queue.py migrate SLUG SOURCE [--answers DIR]  turn a 1.x queue's content into 2.0 records
-    queue.py status SLUG | capabilities | render SLUG
+    queue.py status SLUG | capabilities [SLUG] | render SLUG
 """
 import hashlib, argparse, datetime as dt, html, json, os, re, secrets, shutil, subprocess, sys, difflib
 from pathlib import Path
@@ -65,6 +65,15 @@ RULES = [
 ]
 NOT_DELEGABLE = re.compile(r"\b(unsafe|wake|download|push|publish|deploy|delet|permission|owner)", re.I)
 CAPABILITIES = {"db": {"rules": RULES}, "user": {"scopes": ["profile"]}, "downloads": {}}
+
+
+def capabilities_of(state):
+    """What the page may use. Only a queue whose owner turned unattended wake on gets `comments`, which lets the page
+    post as whoever presses: it sends Claude the comment that wakes the session (O37, 1 January 2027)."""
+    wake = (state["config"].get("unsafe") or {}).get("unattendedWake")
+    return {**CAPABILITIES, "comments": {}} if wake else CAPABILITIES
+
+
 SOUNDS = ("chime", "beeps", "divine", "none")
 CHECKLIST = """Lint can't check these. Check each yourself before publishing:
   - Someone who reads only what shows can decide: "In short" says what's decided, what you recommend and the fact it
@@ -1037,6 +1046,7 @@ def cmd_config(a):
     if a.undelegate:
         c.pop("delegated", None)
     unsafe = c.setdefault("unsafe", {"unattendedWake": False, "collaboratorWake": False})
+    woke = bool(unsafe.get("unattendedWake"))
     if a.safe:
         unsafe.update(unattendedWake=False, collaboratorWake=False)
     if a.unsafe_unattended_wake:
@@ -1064,9 +1074,25 @@ def cmd_config(a):
     out.add("set", "config", "page", c, a.version if a.version is not None else state.get("configVersion"))
     note = "Then `queue.py config-saved SLUG VERSION` with the version the write returns." + earlier_unsent
     if unsafe.get("unattendedWake"):
-        note += ("\nUnattended wake is ON. Arm the watcher as a background task: python3 "
+        note += ("\nUnattended wake is ON, two ways at once, since either can miss a submit:\n"
+                 "1. The owner's Submit sends Claude a comment, which needs nothing open on the laptop. " + comment_wake_steps(state) +
+                 "\n2. Arm the watcher as a background task, for a queue open in Claude Desktop: python3 "
                  f"{HERE / 'queue_watch.py'} --key {state['queueKey']} --artifact-id {state.get('artifactId') or 'ID'}")
+    elif woke:
+        note += ("\nUnattended wake is OFF. Stop the watcher, `unwatch` the queue's slug, and take the page's `comments` permission off: "
+                 + DECLARE.format(slug=state["slug"]))
     out.emit(note)
+
+
+DECLARE = ("`declare_capabilities` with what `queue.py capabilities {slug}` prints, then `queue.py published {slug}` with the "
+           "version it returns.")
+
+
+def comment_wake_steps(state):
+    old = "" if page_has(state, "comment-wake") else (" This queue's published page predates it: then republish (`queue.py render`, "
+                                                      "publish, `queue.py published`).")
+    return ("The page needs the `comments` permission: if `read_declaration` on the slug doesn't show it, "
+            + DECLARE.format(slug=state["slug"]) + old + " Then call `watch` on the slug in the session to be woken.")
 
 
 def id_for(state, ref_or_id):
@@ -2328,7 +2354,7 @@ def cmd_item(a):
 
 
 def cmd_capabilities(a):
-    print(json.dumps(CAPABILITIES))
+    print(json.dumps(capabilities_of(load_state(a.slug)) if a.slug else CAPABILITIES))
 
 
 def cmd_render(a):
@@ -2336,8 +2362,13 @@ def cmd_render(a):
     print(render(state))
     save_state(state)
     print("Republish it as it is, a whole document: with the Artifact tool, `url` set to the queue's URL and the capabilities "
-          "from `queue.py capabilities`; with claude-artifacts `publish_files`, the queue's slug and live version (`get_artifact`) "
+          f"from `queue.py capabilities {a.slug}`; with claude-artifacts `publish_files`, the queue's slug and live version (`get_artifact`) "
           "and this file `as` index.html, which keeps the capabilities. Then record the new version with `queue.py published`.")
+    if (state["config"].get("unsafe") or {}).get("unattendedWake"):
+        # After the publish, not before: `published` records the page rendered here as the live one.
+        print("Unattended wake is on, and the owner's Submit sends Claude a comment. After publishing, the page needs the `comments` "
+              "permission: if `read_declaration` on the slug doesn't show it, " + DECLARE.format(slug=a.slug) +
+              " Then call `watch` on the slug in the session to be woken.")
 
 
 def lede_flags(p):
@@ -2411,7 +2442,7 @@ def main():
     p = sub.add_parser("status"); p.add_argument("slug", nargs="?"); p.set_defaults(fn=cmd_status)
     p = sub.add_parser("item", help="write a stored question into a file to edit"); p.add_argument("slug"); p.add_argument("ref")
     p.add_argument("--listing", metavar="DIR", help="a listing of items (default: the newest one on this machine)"); p.set_defaults(fn=cmd_item)
-    p = sub.add_parser("capabilities"); p.set_defaults(fn=cmd_capabilities)
+    p = sub.add_parser("capabilities"); p.add_argument("slug", nargs="?"); p.set_defaults(fn=cmd_capabilities)
     p = sub.add_parser("render"); p.add_argument("slug"); p.set_defaults(fn=cmd_render)
     a = ap.parse_args()
     lock = hold_lock(a.slug) if getattr(a, "slug", None) else None   # noqa: F841, released when the process exits

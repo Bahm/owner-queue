@@ -1,5 +1,5 @@
 <title>__QUEUE_TITLE__</title>
-<!-- owner-queue page features: reasked blocking details step-links buttons-anywhere -->
+<!-- owner-queue page features: reasked blocking details step-links buttons-anywhere comment-wake -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1289,7 +1289,11 @@ function renderSubmit() {
     if (r && String(r.readAt || "") >= String(mine.submittedAt)) line.append(el("span", "", "Claude took in your answers on " + when(r.readAt) + "."));
     else {
       let how;
-      if (wakes(me)) how = "Claude is woken within seconds while this queue is open in Claude Desktop on the owner's laptop.";
+      const word = wakeWord(mine);
+      if (word === "sending") how = "Waking Claude. If claude.ai asks whether this page may comment as you, allow it.";
+      else if (word === "sent") how = "A comment was sent to wake Claude. If nothing happens within a few minutes, tell your Claude session: it may have stopped listening.";
+      else if (word) how = "The comment that wakes Claude wasn't sent: " + (WAKE_WHY[word] || "claude.ai answered " + word) + ". Claude is still woken if this queue is open in Claude Desktop on your laptop. If not, tell your Claude session.";
+      else if (wakes(me)) how = "Claude is woken within seconds while this queue is open in Claude Desktop on the owner's laptop.";
       else if (isOwner) how = "Tell your Claude session you've answered.";
       else how = "The owner sees this and passes it on.";
       line.append(el("span", "", "Submitted on " + when(mine.submittedAt) + ". " + how));
@@ -1313,17 +1317,53 @@ function renderSubmit() {
   $("delegated").hidden = !del;
   mirror();
 }
+// With unattended wake on, the owner's Submit also sends Claude a comment: claude.ai passes it to the session listening
+// to this page, so a Submit from a phone wakes it with the queue closed on the laptop (O37, 1 January 2027). Only the
+// owner's: claude.ai says only the owner's comments wake a session, and asking anyone else for the permission would buy
+// nothing. The comment holds no answers, and says nothing the session acts on: it reads the store.
+let comments = null, commentsAsked = false, wakeNote = null;   // wakeNote: {at: the submit's time, word: "sending", "sent" or why not}
+const WAKE_WHY = { no_session: "no Claude session is listening to this page", consent_required: "this page isn't allowed to comment as you",
+  thread_limit: "this page holds as many comments as it can" };
+function commentWakes() { return isOwner && Boolean(unsafe().unattendedWake); }
+function getComments() {
+  if (commentsAsked || !commentWakes()) return;
+  commentsAsked = true;       // never awaited by the page: where nobody answers, this takes a minute
+  Promise.resolve().then(() => window.claude.use("comments")).then((c) => { comments = c; }, () => {});
+}
+function wakeWord(mine) {
+  if (!commentWakes()) return "";
+  if (wakeNote && wakeNote.at === mine.submittedAt) return wakeNote.word;
+  return mine.wokeFor === mine.submittedAt ? "sent" : "";
+}
+async function wakeClaude(at, anchor) {
+  const note = wakeNote = { at, word: "sending" }; renderSubmit();
+  try {
+    await comments.sendToClaude({ anchor: await anchor, text: "Submitted. (The queue's page sends this to wake Claude.)" });
+    note.word = "sent";
+  } catch (e) {
+    note.word = String((e && e.code) || "unknown error");
+    if (note.word === "claude_unavailable") await comments.canSendToClaude().then((why) => { if (why !== "available") note.word = String(why); }, () => {});
+  }
+  renderSubmit();
+  // Kept with the submit, so a reload, or another device, still says it.
+  if (note.word === "sent") queueWrite(() => db.doc("people/" + me).update({ wokeFor: at })).catch(() => {});
+}
 let submitting = false;
 async function submitAnswers() {
   if (submitting || !db || !me) return;
+  // Asked for at the press itself: claude.ai sends a comment only soon after one.
+  const anchor = comments && commentWakes() ? Promise.resolve().then(() => comments.anchorFor($("submitBtn"))) : null;
+  if (anchor) anchor.catch(() => {});
   submitting = true; renderSubmit();
   try {
     const saved = await flushPending();   // every answer first, landed, so a submit never points at an unsaved one
     if (readOnly) return;
     if (!saved) { setStatus("Not submitted: an answer didn't save. It's kept in this browser; press Submit again to retry.", true); return; }
     const latest = Math.max(Date.now(), ...[...(answers.get(me) || new Map()).values()].map((a) => msOf(a.at) + 1).filter((t) => Number.isFinite(t) && t <= Date.now() + AHEAD_MS));
-    await touchPerson({ submittedAt: new Date(latest).toISOString() });
+    const at = new Date(latest).toISOString();
+    await touchPerson({ submittedAt: at });
     setStatus("Submitted.");
+    if (anchor) wakeClaude(at, anchor);   // only once the submit is stored, or a woken session could find nothing
   } catch (error) { handleWriteError(error); }
   finally { submitting = false; renderSubmit(); }
 }
@@ -1481,6 +1521,7 @@ function applyConfig(next) {
   if (Array.isArray(config.footer)) { $("footer").replaceChildren(...config.footer.map((t) => withCode(el("p"), t))); $("footer").hidden = !config.footer.length; }
   else { $("footer").innerHTML = defaultFooter; $("footer").hidden = false; }
   if (config.owner) subscribeAnswers(config.owner);
+  getComments();
   render();
 }
 
