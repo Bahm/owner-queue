@@ -43,7 +43,8 @@ The plugin also adds one hook. In a session that has used the skill, it refuses 
 - **A sticky bar** with progress, Expand all and Collapse all, Submit answers, Ping me on updates (each queue can have its own sound), and Copy all answers.
 - **Links:** a question's number anywhere on the page (G51) links to it. On a phone or tablet, a tap opens a preview of that question under the link.
 - **Other people:** answers from people you share the queue with show beside yours, under their claude.ai names. A question can say who decides it: you, or collaborators. A question for someone else is yellow where your own are green.
-- **Asking again:** when Claude re-asks a question, the earlier answers move under Previous answers. A question asked again after your note opens with your note and Claude's reply to it.
+- **Asking again:** when Claude re-asks a question, the earlier answers move under Previous answers. A question asked again after your note opens with your note and Claude's reply to it. When a note could be built two ways, Claude asks which before building.
+- **Fewer questions:** when you keep simply agreeing to one kind of question, Claude asks, once a week at most, whether to decide those itself. Until you say yes, they stay yours.
 - **Times** show in each viewer's own time zone.
 
 ## Submit and waking a session
