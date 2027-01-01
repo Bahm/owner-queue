@@ -355,6 +355,7 @@ html:has(body.is-board), body.is-board { height: 100%; }
 .news-panel[open] { display: flex; } .news-panel .card-body { display: flex; flex-direction: column; gap: 22px; } .news-panel .card-body > * { flex: none; }
 .news-panel #feed-section > :is(.section-head, .blurb) { display: none; } .news-panel #feed-section .feed { display: grid !important; border: 0; padding: 0; background: none; }
 .news-panel .panel-index:not(:empty) { display: grid; justify-items: start; border-bottom: 1px solid var(--line); padding-bottom: 10px; } .is-board .panel-index button.plain { text-align: left; font-size: 1rem; min-height: 44px; }
+.news-panel .section:focus { outline: 0; } .news-panel .section.flash { border-radius: 6px; box-shadow: 0 0 0 3px var(--accent); }
 .news-panel .feed ul { list-style: none; padding: 0; gap: 14px; } .news-panel .feed li { padding-bottom: 14px; border-bottom: 1px solid var(--line); } .news-panel .feed .stamp { display: block; font-size: 14px; margin-bottom: 3px; }
 .toast { position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 30; display: flex; gap: 14px; align-items: center; background: var(--ink); color: var(--bg); border-radius: 10px; padding: 5px 8px 5px 18px; width: max-content; max-width: calc(100vw - 24px); font-size: 15px; box-shadow: 0 6px 24px #0005; } .toast:empty { display: none; }
 .is-board .toast button { background: none; border: 0; color: inherit; font-size: 15px; font-weight: 700; text-decoration: underline; padding: 6px 10px; }
@@ -1968,6 +1969,12 @@ function openNews(at) {
   if (at) at.scrollIntoView({ block: "start" });
   paintNews();
 }
+// Found at the press: a panel whose text changed is a new section. Lit for a moment, since near the end nothing can scroll.
+function showSection(sec) {
+  if (!sec) return;
+  sec.scrollIntoView({ block: "start" }); sec.tabIndex = -1; sec.focus({ preventScroll: true });
+  sec.classList.remove("flash"); void sec.offsetWidth; sec.classList.add("flash"); setTimeout(() => sec.classList.remove("flash"), 1600);
+}
 function closeNews() { if ($("news").open) $("news").close(); }
 let newsSeen = load("oq:news") || "";
 function paintNews() {
@@ -1979,7 +1986,7 @@ function paintNews() {
   // One link for the panels: their titles run to whole sentences, and three of them took a third of a phone's screen.
   const view = sectionViews.get("panels"), titles = records(config.panels).map((x) => String(x.title || "")), more = $("moreBtn"), one = titles.length === 1 && titles[0] && titles[0].length <= 16;
   more.hidden = !titles.length; more.textContent = one ? titles[0] : "More"; more.setAttribute("aria-label", one ? titles[0] : "More from Claude"); more.title = titles.join("\n");
-  if (changedKey(view, "index", titles)) view.index.replaceChildren(...(titles.length > 1 ? [...view.list.children].map((sec, k) => { const o = el("button", "plain", titles[k] || "Untitled"); o.type = "button"; o.addEventListener("click", () => sec.scrollIntoView({ block: "start" })); return o; }) : []));
+  if (changedKey(view, "index", titles)) view.index.replaceChildren(...(titles.length > 1 ? titles.map((title, k) => { const o = el("button", "plain", title || "Untitled"); o.type = "button"; o.addEventListener("click", () => showSection(view.list.children[k])); return o; }) : []));
 }
 function closeCard() { if ($("card").open) $("card").close(); }
 function cardClosed() {

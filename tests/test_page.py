@@ -1775,6 +1775,23 @@ class PageTest(unittest.TestCase):
             self.ctx.close()
         self.ctx = None
 
+    def test_the_links_under_more_work_after_a_panel_changes(self):
+        # The owner, 1 January 2027: "The anchor links under "More" don't work". Each held the section it was made with, and a
+        # write that changed a panel's text, with the same titles, had made the sections anew.
+        for size, touch in ((300, True), (2, False)):        # long panels, and ones so short that nothing can scroll
+            data = seed(); data["config/page"]["panels"] = [{"id": str(n), "title": f"Panel {n}", "html": "<p>" + f"Text {n}. " * size + "</p>"} for n in range(3)]
+            p = self.board(data, width=390 if touch else 1360, height=800, touch=touch); self.press("More from Claude"); self.settle()
+            for changed in (False, True):
+                if changed:
+                    p.evaluate("() => { const c = window.__mock.get('config/page'); c.panels[1].html += '<p>New.</p>'; window.__mock.set('config/page', c); }"); self.settle()
+                for n in (2, 0, 1):
+                    self.press(f"Panel {n}")
+                    self.assertEqual(p.evaluate("[document.activeElement.querySelector('h2')?.textContent, document.activeElement.classList.contains('flash')]"), [f"Panel {n}", True], (size, changed))
+                    if touch:
+                        self.assertLess(abs(p.evaluate("document.activeElement.getBoundingClientRect().top - document.getElementById('news-body').getBoundingClientRect().top")), 2)
+            self.ctx.close()
+        self.ctx = None
+
     def test_a_step_is_marked_done_in_its_panel(self):
         data = seed(); data["items/g8"] = {**data["items/g5"], "ref": "G8", "title": "Look at the sky", "ask": "Is it blue?"}; del data["items/g8"]["choices"]
         p = self.board(data); card = self.open_tile("G5")
