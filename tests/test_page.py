@@ -1746,9 +1746,34 @@ class PageTest(unittest.TestCase):
         p.click("#news-close"); self.settle(); self.assertEqual(self.text("#newsBtn"), "News", "read")
         p.evaluate("window.__mock.set('feed/f9', {at: new Date().toISOString(), html: 'Later.'})"); self.settle(); self.assertEqual(self.text("#newsBtn"), "News 1")
         p.reload(); self.view = p.main_frame; self.settle(); self.assertEqual(self.text("#newsBtn"), "News 1", "kept in this browser")
-        self.press("Builds"); news.locator("text=Play it").click(); self.assertEqual(p.locator("#news .play-frame").count(), 1)
+        self.press("Builds"); news.get_by_role("button", name="Play it").click(); self.assertEqual(p.locator("#news .play-frame").count(), 1)
         p.click("#news-close"); self.settle(); self.assertEqual(p.locator(".play-frame").count(), 0, "nothing plays unseen")
         self.assertIn("Unattended wake is on.", self.text("#under")); self.press("Unattended wake is on."); self.assertTrue(p.locator("#news #unsafe").is_visible())
+
+    def test_a_phones_screen_goes_to_the_cards(self):
+        # The owner's own screen, 1 January 2027: three panels with titles as long as sentences, a small line above the title,
+        # and nothing to answer. The links took a third of it, and the column under them was empty. "Looks bad."
+        titles = ["The sailing game first: what goes on, what's shelved", "Your questions in chat, answered", "Your answers, held against what was done"]
+        data = {"config/page": {**seed()["config/page"], "eyebrow": "Sailing · since October", "lede": "<b>1 January:</b> nothing waits for you. " + "The harbour is being built. " * 6,
+                                "panels": [{"id": str(n), "title": t, "html": "<p>" + f"Text {n}. " * 300 + "</p>"} for n, t in enumerate(titles)]},
+                "people/u_owner": {"submittedAt": iso(100)}, "receipts/u_owner": {"readAt": iso(90)}, "items/g7": seed()["items/g7"]}
+        for n in range(6): data[f"feed/f{n}"] = {"at": iso(5 + n), "html": f"<b>Build {n}</b> is out. " + "It sails. " * 40 + "<details><summary>Details</summary>Folded.</details>"}
+        for w, h in ((360, 686), (390, 800)):
+            p = self.board(data, width=w, height=h, touch=True)
+            self.assertLess(p.locator("#board").bounding_box()["y"], 260); self.assertEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+            self.assertLess(p.locator("#under").bounding_box()["height"], 46, "one line"); self.assertRegex(self.text("#submitLine"), "^Read by Claude (at|on) ")
+            self.assertEqual(self.text("#band").lower().count("nothing waits for you"), 1); self.assertNotIn("SINCE OCTOBER", self.text("#band").upper())
+            you = p.locator("[data-lane=you]"); self.assertEqual(you.locator(".sub").all_inner_texts(), ["Latest news"]); self.assertEqual(you.locator(".tile").count(), 3)
+            self.assertTrue(you.locator(".tile").first.inner_text().split("\n")[-1].startswith("Build 0 is out.")); self.assertNotIn("Folded", you.inner_text())
+            you.locator(".tile-open").nth(1).tap(); self.settle(); self.assertTrue(p.locator("#feed-f1").is_visible()); p.click("#news-close"); self.settle()
+            self.press("More from Claude"); self.settle(); index = p.locator("#news .panel-index button"); self.assertEqual(index.all_inner_texts(), titles)
+            index.nth(2).tap(); self.settle(); top = p.locator("#news h2", has_text=titles[2]).bounding_box()["y"]; self.assertTrue(50 < top < 200, top)
+            p.click("#news-close"); self.settle()
+            p.evaluate("(d) => window.__mock.set('items/g1', d)", decision("G1", 1, iso(1))); self.settle()
+            self.assertEqual(self.lane("you"), ["G1"]); self.assertEqual(you.locator(".sub").count(), 0, "a question takes its place")
+            p.click("#viewBtn"); self.settle(); self.assertFalse(p.locator(".panel-index").is_visible()); self.assertTrue(p.locator("#eyebrow").is_visible())
+            self.ctx.close()
+        self.ctx = None
 
     def test_a_step_is_marked_done_in_its_panel(self):
         data = seed(); data["items/g8"] = {**data["items/g5"], "ref": "G8", "title": "Look at the sky", "ask": "Is it blue?"}; del data["items/g8"]["choices"]

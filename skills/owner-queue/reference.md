@@ -106,11 +106,11 @@ Board view shows the same questions as cards in columns; List view goes back. Ea
 | Scheduled | `waiting` |
 | Done | The newest 8, then Show all |
 
-It looks as the prototype the owner chose on 1 January 2027, and should keep doing so: a first version under the list's own header was turned down. A green band holds the title, how many decisions wait, the status line, Find, News and Submit. Under it one line says when the viewer submitted, names a warning (press it for all of it) and links the panels and List view. The columns fill the window and scroll one by one; on a phone one shows at a time.
+It looks as the prototype the owner chose on 1 January 2027, and should keep doing so: a first version under the list's own header was turned down. A green band holds the title, how many decisions wait, the status line, Find, News and Submit. Under it one line says when the viewer submitted, names a warning (press it for all of it) and has two links: More, to the panels (a single panel with a short title goes by its title), and List view. It stays one line on a phone: panel titles run to whole sentences, and in 2.42.0 three of them took a third of the screen. With nothing in Your move, its column shows the three newest entries of For information. The columns fill the window and scroll one by one; on a phone one shows at a time.
 
 - **A card** shows the ref, chips, title, what waits (`blocking`, else `priorityReason`) and the Recommended option with Pick; in Ready to send, the answer with Take back; in Claude's move, whether Claude has read it; in Done, the answer and the outcome. With a mouse, dragging between Your move and Ready to send does the same as the two buttons, and marks a step as done. A line at the foot of the screen says what happened, with Undo.
 - **An opened card** is the question's own card from the list, moved into a panel at the side, so everything in it works as in the list. Its `ask` is the headline (past 220 characters, the title is), and a first paragraph of `context` that starts with "In short" stands in a green box.
-- **News** holds For information, the panels, the warnings, Ping me on updates and Copy all answers. Its number counts the entries since this browser last opened it.
+- **News** holds For information, the panels, the warnings, the `eyebrow`, Ping me on updates and Copy all answers. Its number counts the entries since this browser last opened it.
 - **Anything else** stands at the foot of Ready to send.
 
 ## A list to put in order
