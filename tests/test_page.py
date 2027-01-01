@@ -2062,6 +2062,25 @@ class PageTest(unittest.TestCase):
         self.settle()
         self.assertEqual(p.input_value("#note-g3"), "from the phone")
 
+    def test_a_pause_in_typing_isnt_another_device(self):
+        # The owner, 1 January 2027: "Changed on another device..." on a queue. The page's own save set it off, at every pause.
+        p = self.open()
+        p.evaluate("""() => { window.__said = []; new MutationObserver(() => window.__said.push(document.body.innerText.includes('another device')))
+          .observe(document.body, { subtree: true, childList: true, characterData: true }); }""")
+        for box, key in (("#note-g3", "g3"), ("#note-anything-else", "anything-else")):
+            p.click(box)
+            for text in ("One thought", ", and one more"):
+                p.keyboard.type(text); p.wait_for_timeout(1100); self.settle()
+            self.assertEqual(self.store(f"people/u_owner/answers/{key}")["note"], "One thought, and one more")
+            self.assertIn("Saved", self.text(f"#saved-{key}"))
+            other = "(a) => window.__mock.set('people/u_owner/answers/' + a[0], {choice: '', choiceLabel: '', note: a[1], at: a[2]})"
+            later = iso(-1 / 60)
+            p.evaluate(other, [key, "from the phone", later]); p.wait_for_timeout(300); self.settle()
+            self.assertEqual(p.input_value(box), "from the phone", "nothing typed since the save: the cursor's box takes it")
+            p.keyboard.press("End"); p.keyboard.type(" and"); p.evaluate(other, [key, "again from the phone", later]); self.settle()
+            self.assertEqual(p.input_value(box), "from the phone and", "nothing typed is ever taken away")
+        self.assertTrue(p.evaluate("window.__said.length") > 0); self.assertFalse(p.evaluate("window.__said.some(Boolean)"))
+
     def test_waiting_for_claude_only_once_submitted(self):
         # The page counted every answer as waiting for Claude, which takes in only what was submitted.
         p = self.open()

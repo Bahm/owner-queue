@@ -1073,15 +1073,13 @@ async function flushPending() {
 }
 
 // The box shows the stored note, except while someone types in it. A box with the cursor in it kept its old text, and the
-// next keystroke saved it over a change made on another device (the review, 22 December 2026): untouched since it was
-// focused, it takes the change; typed in, it says what changed elsewhere, since what's typed here will replace it.
-function syncNote(v, id, stored, answer) {
-  const typing = pending.has(id) || (document.activeElement === v.note && v.note.value !== v.focusBase);
-  if (!typing) { if (v.note.value !== stored) v.note.value = stored; v.focusBase = stored; v.elsewhere = ""; }
-  else if (document.activeElement === v.note && stored !== v.focusBase && answer && !drafts.has(id) && v.elsewhere !== answer.at) {
-    v.elsewhere = answer.at;
-    if (v.saved) { v.saved.textContent = "Changed on another device at " + when(answer.at) + ": what you type here replaces it."; v.saved.classList.add("is-error"); }
-  }
+// next keystroke saved it over a change made on another device (the review, 22 December 2026): with nothing typed since it
+// was focused or last saved, it takes the change. What's being typed wins, without a word: a warning here took the page's
+// own saves for another device's, at every pause in typing (the owner, 1 January 2027: "can we get rid of it?").
+function syncNote(v, id, stored) {
+  if (v.note.value === stored) v.focusBase = stored;
+  if (pending.has(id) || (document.activeElement === v.note && v.note.value !== v.focusBase)) return;
+  if (v.note.value !== stored) v.note.value = stored; v.focusBase = stored;
 }
 // ---- views ---------------------------------------------------------------
 function itemView(id) {
@@ -1618,7 +1616,7 @@ function drawItem(id, item, rank, openCount) {
   v.boxLabel.hidden = v.note.hidden = !open || hasRank(item);   // a list has a note on each row; the box holds the order as text
   v.note.disabled = !interactive;
   v.clear.hidden = !interactive || !(mineCurrent && (mineCurrent.choice || mineCurrent.note));
-  syncNote(v, id, (mineCurrent && mineCurrent.note) || "", mineCurrent);
+  syncNote(v, id, (mineCurrent && mineCurrent.note) || "");
   v.note.classList.toggle("has-text", v.note.value.trim() !== "");
   drawRank(v, id, item, interactive);
   if (!open) v.saved.textContent = "";
@@ -2094,7 +2092,7 @@ freeView.note.addEventListener("blur", () => { if (pending.has(FREE_ID)) { clear
 function renderFree() {
   $("free-section").hidden = false;
   const mine = myAnswer(FREE_ID);
-  syncNote(freeView, FREE_ID, (mine && mine.note) || "", mine);
+  syncNote(freeView, FREE_ID, (mine && mine.note) || "");
   freeView.note.classList.toggle("has-text", freeView.note.value.trim() !== "");
   freeView.note.disabled = !db || !me || readOnly;
   const box = $("others-anything-else"); box.replaceChildren();
