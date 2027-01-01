@@ -2,7 +2,7 @@
 <!-- owner-queue page features: reasked blocking details step-links buttons-anywhere comment-wake rank standing -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
 <style>
 /* Layout: one reading column; a sticky bar for progress and Submit; questions as cards, most important first. Owner Queue 2.0. */
 :root {
@@ -256,59 +256,132 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
    pixels (the review, 22 December 2026). There Anything else stays at the end of the page, and the count in words
    goes, the bar showing it already. */
 @media (max-height: 46rem) { #free-section { position: static; } .plabel { display: none; } }
-/* The board (O39, 1 January 2027): the same questions as small cards in columns by where they stand. A card opens the whole
-   question, the list's own, in a panel at the side. The page scrolls, not the columns: a host may size this frame to the page. */
-.board-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; }
-.board-tools input { flex: 0 1 16rem; min-width: 0; min-height: 2.25rem; font: inherit; font-size: 1rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: .3rem .6rem; }
-.tabs { display: none; gap: .4rem; overflow-x: auto; scrollbar-width: none; }
-.tabs button { flex: none; min-height: 2.75rem; border-radius: 999px; }
-.tabs button[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
-.board { display: grid; grid-template-columns: minmax(17rem, 1.45fr) minmax(15rem, 1.1fr) minmax(14rem, 1fr) minmax(12rem, .8fr) minmax(13rem, .9fr); gap: .7rem; overflow-x: auto; }
-.lane { background: color-mix(in srgb, var(--line) 42%, var(--bg)); border-radius: 10px; padding: .7rem .6rem .8rem; min-width: 0; display: grid; gap: .6rem; align-content: start; }
-.lane.has-unsent { background: var(--rec-soft); }
-.lane.is-drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
-.lane h2 { font-size: 1.02rem; padding: 0 .25rem; } .lane h2 .count { font-family: var(--font-mono); font-size: .85rem; color: var(--muted); font-weight: 400; margin-left: .35rem; }
-.tiles { display: grid; gap: .6rem; min-width: 0; }
-.tiles .blurb { padding: 0 .25rem; } .tiles .blurb.sub { font-weight: 600; margin-top: .3rem; }
-.tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .65rem .75rem; display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
-.tile:hover { border-color: var(--accent); } .tile[draggable="true"] { cursor: grab; } .tile.is-dragged { opacity: .45; }
-.tile.not-mine { --accent: var(--rec); --accent-soft: var(--rec-soft); border-color: var(--rec-line); }
-.tile.not-mine .chip.for { background: var(--rec); color: var(--accent-ink); font-weight: 700; }
-.tile-head { display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: baseline; }
-.tile h3 { font-size: .98rem; }
-.tile-open { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
-.tile-open::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
-.tile-open:focus-visible { outline: 0; } .tile-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
-.tile-why, .tile-said { font-size: .87rem; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
-.tile-said { color: var(--ink); }
-.tile-act { display: flex; gap: .6rem; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: .45rem; margin-top: .1rem; font-size: .87rem; }
-.tile-act > span { min-width: 0; } .tile-act .badge { display: table; margin: 0 0 .1rem; }
-.tile-act button { position: relative; z-index: 1; flex: none; min-height: 2.25rem; border-color: var(--accent); color: var(--accent); font-weight: 600; }
-.wrap.is-board { max-width: 100rem; }
-.is-board :is(#section-person, #section-urgent, #section-open, #section-standing, #section-waiting, #done-section, #expandAll, #collapseAll) { display: none; }
-.is-board :is(#free-section > *, #feed-section, #section-panels, .footer) { max-width: 52rem; }
-.card-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(44rem, 100%); max-width: none; height: 100%; max-height: none; padding: 0; border: 0; background: var(--bg); color: var(--ink); box-shadow: -8px 0 32px rgb(0 0 0 / .3); }
-.card-panel[open] { display: flex; flex-direction: column; } .card-panel::backdrop { background: rgb(8 16 12 / .4); }
-.card-top, .card-foot { flex: none; display: flex; gap: .8rem; align-items: center; justify-content: space-between; padding: .5rem 1rem; font-size: .88rem; color: var(--muted); }
-.card-top { border-bottom: 1px solid var(--line); } .card-foot { border-top: 1px solid var(--line); }
-.card-panel :is(.card-top, .card-foot) button { min-height: 2.5rem; min-width: 0; overflow-wrap: anywhere; }
-.card-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem; } .card-body:focus { outline: 0; }
-.card-body button.fold { display: none; } .card-body .item-head h3 { cursor: auto; font-size: 1.25rem; }
-@media (max-width: 44rem) {
+/* The board (O39, 1 January 2027): the same questions as small cards in columns by where they stand. It looks as the
+   prototype the owner chose: a green band with the status line, Find, News and Submit, and under it columns that fill the
+   window and scroll one by one. 2.41.0 kept the list's header above it and the owner didn't like it. The list's own nodes
+   (title, status line, Submit, Anything else, For information) move in while the board shows: see lend(). */
+.band, .under, .news-panel { display: none; }
+body.is-board {
+  --b-lane: #e9ede7; --b-top: #1f4a37; --b-on: #f3f8f4; --b-on2: #c3d8cb; --b-sun: #f0c04a; --b-sun-ink: #2a1f05; --b-sun-soft: #f8edcf; --b-sun-text: #7a4e0c; --b-warn-ink: #ffffff;
+  --muted: #56605b; --line: #d3d9d1; margin: 0; font-size: 16px; line-height: 1.5; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body.is-board {
+  --b-lane: #1a1f1c; --b-top: #1b3a2c; --b-sun-soft: #3a2f17; --b-sun-text: #ecc677; --b-warn-ink: #241305; --surface: #232a26; --muted: #a3aea8; --line: #333c37; --accent-soft: #1f3a2c } }
+:root[data-theme="dark"] body.is-board {
+  --b-lane: #1a1f1c; --b-top: #1b3a2c; --b-sun-soft: #3a2f17; --b-sun-text: #ecc677; --b-warn-ink: #241305; --surface: #232a26; --muted: #a3aea8; --line: #333c37; --accent-soft: #1f3a2c }
+html:has(body.is-board), body.is-board { height: 100%; }
+/* On a very low window the page scrolls instead: band and tabs would leave the cards nothing. --b-h: see fitBoard(). */
+.wrap.is-board { max-width: none; height: var(--b-h, 100%); min-height: 30rem; padding: 0; display: flex; flex-direction: column; gap: 0; }
+.is-board > :is(.masthead, .bar, #done-section, #feed-section, #free-section, #footer, #copyOut) { display: none; }
+.is-board .queue { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; } .is-board .queue > .section:not(#section-board) { display: none; }
+.is-board .placeholder { margin: 1rem max(20px, 2vw); }
+.is-board :is(.band, .under, .lane, .tabs, .card-top, .card-foot, .toast) button { font-size: 1rem; min-height: 44px; padding: 8px 16px; border-radius: 8px; }
+.is-board button.plain { border: 0; background: none; padding: 8px 0; min-height: 38px; color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.is-board :is(.band, .lane, .tabs) :focus-visible { outline: 3px solid var(--b-sun); }
+
+.is-board .band { flex: none; display: flex; flex-wrap: wrap; gap: 14px 28px; align-items: center; background: var(--b-top); color: var(--b-on); padding: max(18px, env(safe-area-inset-top, 0px)) max(20px, 2vw) 18px; }
+.band-text { flex: 1 1 320px; min-width: 0; } .band h1 { font-size: 30px; line-height: 1.1; font-weight: 800; }
+.band .eyebrow { color: var(--b-on2); }
+.band-say { color: var(--b-on2); font-size: 15px; max-width: 74ch; margin-top: 4px; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.band-say.is-open { display: block; } .band-say a { color: var(--b-on); } .band-say .lede, .band-say .lede > p, .band-say .lede > p + p { display: inline; color: inherit; margin: 0; }
+.band-acts { display: flex; flex-wrap: wrap; gap: 10px; }
+.band input { width: 150px; min-height: 44px; padding: 8px 12px; font: inherit; border-radius: 8px; border: 1px solid #ffffff3d; background: #ffffff14; color: var(--b-on); } .band input::placeholder { color: var(--b-on2); opacity: 1; }
+.is-board .band #newsBtn { background: #ffffff14; border-color: #ffffff3d; color: var(--b-on); }
+.is-board .band #submitBtn { background: var(--b-sun); border-color: var(--b-sun); color: var(--b-sun-ink); font-weight: 700; }
+.is-board .under { flex: none; display: flex; flex-wrap: wrap; gap: 0 18px; align-items: center; justify-content: space-between; min-height: 38px; padding: 0 max(20px, 2vw); font-size: 14px; color: var(--muted); }
+.under-say { flex: 1 1 20rem; min-width: 0; } .under-say > * { display: inline; margin-right: .5rem; } .under-say .submit-line { font-size: inherit; } .under-say .submit-line .unsent { display: none; }
+.under-say .status { font: inherit; } .under-say .status:empty { display: none; } .under-say .status.is-error { color: var(--warn); font-weight: 650; }
+.under-say .status.is-quiet { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.under-links { display: flex; flex-wrap: wrap; gap: 0 18px; } .is-board .under button.plain { font-size: 14px; } .is-board .under #warnBtn { padding: 0; min-height: 0; color: var(--warn); }
+
+#section-board { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; }
+.tabs { display: none; flex: none; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 4px 16px 10px; }
+.is-board .tabs button { flex: none; border-radius: 99px; padding: 6px 14px; font-size: 15px; font-weight: 600; }
+.is-board .tabs button[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); } .tabs .count { font: 600 14px var(--font-mono); margin-left: 1px; }
+.board { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(300px, 1.45fr) minmax(250px, 1.1fr) minmax(240px, 1fr) minmax(200px, .8fr) minmax(220px, .9fr); grid-template-rows: minmax(0, 1fr); gap: 12px; padding: 0 max(20px, 2vw) max(16px, env(safe-area-inset-bottom, 0px)); overflow-x: auto; scroll-padding-inline: max(20px, 2vw); }
+.lane { display: flex; flex-direction: column; background: var(--b-lane); border-radius: 12px; min-width: 0; min-height: 0; overflow: hidden; }
+.lane.has-unsent { background: var(--b-sun-soft); } .lane.is-drop { outline: 3px dashed var(--accent); outline-offset: -3px; }
+.lane > header { flex: none; display: flex; align-items: baseline; gap: 8px; padding: 14px 14px 8px; } .lane h2 { font-size: 17px; font-weight: 750; } .lane header .count { font: 600 14px var(--font-mono); color: var(--muted); }
+.is-board .lane > #bulkBtn { flex: none; margin: 2px 10px 6px; }
+.tiles { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; padding: 4px 10px 14px; display: flex; flex-direction: column; gap: 10px; } .tiles > * { flex: none; }
+.tiles .sub { font-size: 14px; font-weight: 650; color: var(--muted); padding: 8px 4px 0; } .tiles .blurb:not(.sub) { font-size: 15px; padding: 6px 4px 10px; text-wrap: pretty; }
+.lane #free-section { position: static; flex: none; padding: 10px; display: grid; gap: 8px; border-top: 1px solid var(--line); background: none; max-height: 60%; overflow-y: auto; }
+.lane #free-section .section-head { border: 0; padding: 0; } .lane #free-section h2 { font-size: 14px; font-weight: 650; } .lane #free-section .blurb { display: none; } .on-board { display: none; } .is-board .on-board { display: inline; }
+.lane #free-section .item { border: 0; padding: 0; background: none; gap: 4px; } .lane #free-section textarea { font-size: 1rem; min-height: 70px; max-height: 12rem; resize: none; padding: 10px 12px; border-radius: 8px; background: var(--surface); }
+
+.tile { position: relative; background: var(--surface); color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: grid; gap: 7px; min-width: 0; overflow-wrap: anywhere; box-shadow: 0 1px 2px #0000000f; }
+.tile:hover { border-color: var(--accent); } .tile[draggable="true"] { cursor: grab; } .tile.is-dragged { opacity: .45; } .tile.is-away { opacity: 0; }
+.tile.is-flying { position: fixed; z-index: 20; pointer-events: none; margin: 0; box-shadow: 0 8px 22px #0003; }
+.tile h3 { font-size: 16px; line-height: 1.35; font-weight: 650; text-wrap: pretty; } .tile.small { padding: 10px 12px; } .tile.small h3 { font-size: 15px; font-weight: 600; }
+.tags { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; min-width: 0; } .tags .ref { font: 600 14px var(--font-mono); }
+.tags .chip { font: 650 13px/1.3 var(--font-body); letter-spacing: 0; padding: 3px 9px; background: var(--b-lane); color: var(--muted); border: 0; }
+.tags .chip.blocking { background: var(--warn); color: var(--b-warn-ink); } .tags .chip.hand { background: var(--accent-soft); color: var(--accent); } .tags .chip.for { background: var(--b-sun-soft); color: var(--b-sun-text); }
+.is-board .tile .tile-open { border: 0; background: none; padding: 0; min-height: 0; border-radius: 0; font: inherit; color: inherit; text-align: left; }
+.tile-open::after { content: ""; position: absolute; inset: 0; border-radius: 10px; }
+.is-board .tile .tile-open:focus-visible { outline: 0; } .tile-open:focus-visible::after { outline: 3px solid var(--b-sun); outline-offset: 2px; }
+.tile-why, .tile-note { font-size: 14.5px; color: var(--muted); text-wrap: pretty; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; } .tile-note { font-size: 14px; }
+.tile-said { font-size: 14.5px; } .tile-said b { color: var(--accent); font-weight: 700; }
+.live { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); margin-right: 7px; animation: beat 1.8s infinite; } @keyframes beat { 50% { opacity: .3; } }
+.tile-act { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); margin-top: 3px; padding-top: 9px; font-size: 14.5px; line-height: 1.35; }
+.tile-act > span { min-width: 0; } .tile-act b { font-weight: 650; } .tile-act small { display: block; font-size: 13px; color: var(--muted); }
+.is-board .tile-act button { position: relative; z-index: 1; flex: none; padding: 6px 14px; border-color: var(--accent); color: var(--accent); font-size: 14.5px; font-weight: 650; background: none; } .is-board .tile-act button:hover { background: var(--accent-soft); }
+
+.card-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(560px, 100%); max-width: none; height: 100%; max-height: none; padding: 0; border: 0; background: var(--bg); color: var(--ink); box-shadow: -12px 0 40px #0005; }
+.card-panel.is-wide { width: min(44rem, 100%); }
+.card-panel[open] { display: flex; flex-direction: column; } .card-panel::backdrop { background: #0a14103d; }
+.card-top { flex: none; display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px 22px; border-bottom: 1px solid var(--line); }
+.card-foot { flex: none; display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 22px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--surface); } .card-foot > span { font-size: 14.5px; color: var(--muted); }
+.is-board .card-foot button { min-width: min-content; overflow-wrap: break-word; } .is-board button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
+.card-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 26px; } .card-body:focus { outline: 0; }
+/* The question's own card, drawn as the prototype's panel: the question as the headline, then the short answer. */
+#card-body > .item { border: 0; border-radius: 0; background: none; padding: 0; display: flex; flex-direction: column; gap: 16px; font-size: 16px; } #card-body > .item > * { max-width: none; }
+#card-body > .item.is-answered :is(.ask, .context, .opt-cost, .case) { color: inherit; }
+#card-body > .item > .item-head { display: none; } #card-body.has-title > .item > .item-head { display: block; } #card-body.has-title .item-head > :not(h3) { display: none; }
+#card-body > .item > :is(.ask, .item-head) { order: -3; } #card-body > .item > .item-head { order: -4; }
+#card-body > .item > .reask { order: -2; } #card-body > .item > .context:not(.needs) { order: -1; } #card-body > .item > .more { order: 1; } #card-body > .item > .refby { order: 2; } #card-body > .item > .history { order: 3; }
+#card-body:not(.has-title) > .item > .ask, #card-body .item-head h3 { font-size: 25px; line-height: 1.18; font-weight: 800; letter-spacing: -.01em; text-wrap: balance; cursor: auto; }
+#card-body .ask { font-weight: 400; } #card-body .context { gap: 12px; }
+#card-body .context > .in-short { background: var(--accent-soft); border-radius: 10px; padding: 13px 16px; }
+#card-body .priority { font-size: inherit; color: inherit; } #card-body .priority .label { display: none; }
+#card-body :is(.label, .meta dt, summary) { font: 650 15px/1.5 var(--font-body); letter-spacing: 0; text-transform: none; color: inherit; } #card-body .pick .label { font-size: inherit; }
+#card-body .meta { font-size: 15px; } #card-body .meta dt { padding: 0; } #card-body .meta .of-blocking { display: none; } #card-body summary { min-height: 32px; }
+#card-body .more > .context, #card-body .source { color: var(--muted); font-size: 15px; }
+#card-body .opts { gap: 10px; } #card-body.has-done .opts { display: none; }
+#card-body .opt { gap: 7px; padding: 13px 16px; border-width: 2px; border-radius: 10px; background: var(--surface); box-shadow: none; } #card-body .opt[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+#card-body .opt-label { font-size: 16.5px; line-height: 1.3; font-weight: 700; display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+#card-body .badge { margin: 0; font: 650 13px/1.3 var(--font-body); letter-spacing: 0; text-transform: none; border-radius: 99px; padding: 3px 9px; background: var(--accent-soft); color: var(--accent); } #card-body .opt[aria-checked="true"] .badge { background: var(--surface); } #card-body .badge.second { background: var(--b-sun-soft); color: var(--b-sun-text); }
+#card-body .case { list-style: none; padding: 0; gap: 4px; font-size: 15px; } #card-body .case li { padding-left: 20px; position: relative; } #card-body .case li::marker { content: none; } #card-body .case li::before { position: absolute; left: 2px; font-weight: 700; } #card-body .case .pro::before { content: "+"; color: var(--green); } #card-body .case .con::before { content: "\2212"; color: var(--warn); }
+#card-body .opt-cost { font-size: 14px; } #card-body .box-label { font-size: 15px; font-weight: 650; color: inherit; margin-bottom: -10px; } #card-body .box-label button { font-weight: 400; }
+#card-body > .item > textarea { font-size: 1rem; min-height: 72px; flex: none; padding: 10px 12px; border-radius: 8px; background: var(--surface); } #card-body > .item > .saved { margin-top: -10px; }
+
+.news-panel[open] { display: flex; } .news-panel .card-body { display: flex; flex-direction: column; gap: 22px; } .news-panel .card-body > * { flex: none; }
+.news-panel #feed-section > :is(.section-head, .blurb) { display: none; } .news-panel #feed-section .feed { display: grid !important; border: 0; padding: 0; background: none; }
+.news-panel .feed ul { list-style: none; padding: 0; gap: 14px; } .news-panel .feed li { padding-bottom: 14px; border-bottom: 1px solid var(--line); } .news-panel .feed .stamp { display: block; font-size: 14px; margin-bottom: 3px; }
+.toast { position: fixed; left: 50%; bottom: max(22px, env(safe-area-inset-bottom, 0px)); transform: translateX(-50%); z-index: 30; display: flex; gap: 14px; align-items: center; background: var(--ink); color: var(--bg); border-radius: 10px; padding: 5px 8px 5px 18px; width: max-content; max-width: calc(100vw - 24px); font-size: 15px; box-shadow: 0 6px 24px #0005; } .toast:empty { display: none; }
+.is-board .toast button { background: none; border: 0; color: inherit; font-size: 15px; font-weight: 700; text-decoration: underline; padding: 6px 10px; }
+@media (prefers-reduced-motion: reduce) { .live { animation: none; } }
+@media (max-width: 700px) {
+  .is-board .band { padding: max(12px, env(safe-area-inset-top, 0px)) 16px 12px; gap: 10px; } .band h1 { font-size: 26px; } .band-text { flex-basis: 100%; } .band-say { font-size: 14.5px; -webkit-line-clamp: 2; }
+  .band-acts { width: 100%; flex-wrap: nowrap; } .band input { flex: 1; width: 0; min-width: 0; } .is-board .band-acts button { flex: none; padding-inline: 13px; max-width: 60%; }
+  .is-board .under { padding: 0 16px; flex-wrap: nowrap; align-items: flex-start; } .under-say { flex-basis: 0; margin-block: 8px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; } .under-say:has(.is-error, .pending) { -webkit-line-clamp: 2; } .under-say.is-open { display: block; } .under-links { flex: none; max-width: 50%; justify-content: flex-end; }
   .tabs { display: flex; }
-  .board { display: flex; align-items: flex-start; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
-  .lane { flex: 0 0 100%; scroll-snap-align: start; } .lane h2 { display: none; }
+  .board { display: flex; scroll-snap-type: x mandatory; padding: 0 16px max(12px, env(safe-area-inset-bottom, 0px)); scroll-padding-inline: 16px; scrollbar-width: none; } .lane { flex: 0 0 100%; scroll-snap-align: start; }
+  .card-panel, .card-panel.is-wide { width: 100%; } .card-top, .card-body, .card-foot { padding-left: 16px; } .card-body, .card-foot { padding-right: 16px; } .is-board .tile-act button { min-width: 64px; }
 }
-@media (pointer: coarse) { .tile-act button { min-height: 2.75rem; } }
 /* Buttons a finger can hit: "Clear my answer" and its kind were 20 pixels tall on a phone. */
 @media (pointer: coarse) { button.link { min-height: 2.25rem; padding-inline: .35rem; } button.fold { width: 2.25rem; height: 2.25rem; } }
 @media (prefers-reduced-motion: reduce) { .fill, .item.flash, .feed li.flash, button.fold::before { transition: none; } }
 </style>
 
 <div class="wrap">
+  <header class="band" id="band">
+    <div class="band-text" id="band-text"><div class="band-say" id="band-say"><span id="band-needs"></span></div></div>
+    <div class="band-acts" id="band-acts"><input type="search" id="boardFind" placeholder="Find" aria-label="Find a card, by words or its number"><button type="button" id="newsBtn">News</button></div>
+  </header>
+  <div class="under" id="under"><div class="under-say" id="under-say"><button type="button" class="plain" id="warnBtn" hidden></button></div><div class="under-links" id="under-links"></div></div>
+
   <header class="masthead">
     <p class="eyebrow" id="eyebrow" hidden></p>
-    <h1>__QUEUE_TITLE__</h1>
+    <h1 id="title">__QUEUE_TITLE__</h1>
     <p class="tally" id="tally"><strong>Needs you: …</strong><span>Loading the queue.</span></p>
     <div class="lede" id="lede"><p>Everything in this workstream that needs you is here: decisions, steps only you can take, and results to review, most important first. Pick an answer and add a note if it needs one. Your answers save as you go.</p></div>
     <p class="unsafe" id="unsafe" hidden></p>
@@ -329,7 +402,7 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
   </main>
 
   <section class="section" id="free-section" aria-labelledby="free-h" hidden>
-    <div class="section-head"><h2 id="free-h">Anything else</h2></div>
+    <div class="section-head"><h2 id="free-h">Anything else<span class="on-board"> for Claude</span></h2></div>
     <p class="blurb">Corrections, priorities, reports, links: anything that isn't an answer to a question above. It's cleared once taken in, and that's said under For information.</p>
     <div class="item">
       <textarea id="note-anything-else" rows="4" aria-labelledby="free-h"></textarea>
@@ -352,12 +425,19 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
     <p>Each question's Source line names the file or report with the full evidence. Where a file and this queue differ, the queue is newer.</p>
   </footer>
   <textarea id="copyOut" hidden readonly aria-label="All answers as text"></textarea>
+  <div class="toast" id="toast" role="status"></div>
 </div>
 
 <dialog class="card-panel" id="card">
-  <div class="card-top"><span id="card-lane"></span><button type="button" id="card-close">Close</button></div>
+  <div class="card-top"><div class="tags" id="card-tags"></div><button type="button" id="card-close">Close</button></div>
   <div class="card-body" id="card-body" tabindex="-1"></div>
   <div class="card-foot" id="card-foot"></div>
+</dialog>
+
+<dialog class="card-panel news-panel" id="news" aria-labelledby="news-h">
+  <div class="card-top"><b id="news-h">News from Claude</b><button type="button" id="news-close">Close</button></div>
+  <div class="card-body" id="news-body" tabindex="-1"></div>
+  <div class="card-foot" id="news-foot"></div>
 </dialog>
 
 <script>
@@ -396,7 +476,10 @@ function place(list, nodes) {
   nodes.forEach((n, i) => { if (list.children[i] !== n) list.insertBefore(n, list.children[i] || null); });
 }
 function nowIso() { return new Date().toISOString(); }
-function setStatus(text, error) { $("status").textContent = text || ""; $("status").classList.toggle("is-error", Boolean(error)); }
+function setStatus(text, error) {
+  const s = $("status"); s.textContent = text || ""; s.classList.toggle("is-error", Boolean(error));
+  s.classList.toggle("is-quiet", !error && (/^(Sav|Updated at|Submitted\.|Copied)/.test(text || "") || text === config.savedText));   // the board shows these by itself
+}
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 // Date.parse is only sure of three decimals; Python's isoformat() writes six.
 function msOf(iso) { return Date.parse(String(iso ?? "").replace(/(\.\d{3})\d+(?=Z$)/, "$1")); }
@@ -712,7 +795,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document
 function jump(a, fromTop = a.getBoundingClientRect().top) {
   const target = refEl(a); if (!target) return;
   if (boardOn && a.dataset.item) { openCard(a.dataset.item); return; }
-  closeCard();
+  closeCard(); if (boardOn) openNews();
   const fold = target.closest("details"); if (fold && !fold.open) fold.open = true;
   if (a.dataset.item && isFolded(a.dataset.item, items.get(a.dataset.item))) setFolds({ [a.dataset.item]: false });
   if (a.dataset.feed && folds["#feed"]) setFolds({ "#feed": false });
@@ -965,6 +1048,7 @@ function noteChanged(id, sentAt) {
   drafts.set(id, body); store(draftKey(id), body);
   clearTimeout(pending.get(id));
   pending.set(id, setTimeout(() => { pending.delete(id); saveMine(id, body); }, 800));
+  if (boardOn) paintSend();      // it's ready to send with the first letter, and a press on a button still off would be lost
 }
 // Saves everything typed that the store doesn't have yet (waiting on a pause in typing, or a save that failed) and waits
 // for every save under way. True only if nothing is left unsaved: a save that failed before Submit was pressed is over by
@@ -999,7 +1083,7 @@ function itemView(id) {
   const priority = el("p", "priority"), ask = el("p", "ask"), reask = el("div", "reask"), context = el("div", "context");
   const order = el("div", "order"); order.hidden = true;
   const opts = el("div", "opts"); opts.setAttribute("role", "radiogroup");
-  const pick = el("p", "pick"), meta = el("dl", "meta"), needs = el("div", "context"), steps = el("ol", "steps"), prompt = el("div");
+  const pick = el("p", "pick"), meta = el("dl", "meta"), needs = el("div", "context needs"), steps = el("ol", "steps"), prompt = el("div");
   const more = el("details", "more"), moreBody = el("div", "context"); more.append(el("summary", "", "More detail"), moreBody);
   const boxLabel = el("label", "box-label"), noteText = el("span"), clear = el("button", "link", "Clear my answer");
   clear.type = "button"; boxLabel.append(noteText, clear);
@@ -1416,7 +1500,7 @@ async function copyText(text, node, button, label) {
 // changed: its question, anyone's answer to it, this viewer's draft, its place, or anything page-wide (epoch).
 let epoch = 0, lastWide = "", refreshTick = 0;
 function cardSig(id, item, rank, openCount, v) {
-  return JSON.stringify([epoch, rank, openCount, isFolded(id, item), drafts.get(id) || null, pending.has(id), answeredHere.has(id),
+  return JSON.stringify([epoch, rank, openCount, isFolded(id, item), id === cardId, drafts.get(id) || null, pending.has(id), answeredHere.has(id),
     [...answers].map(([uid, map]) => map.get(id) || null), readOnly, Boolean(db), me, answersIn.has(me), document.activeElement === v.note,
     records(item.rank).flatMap((x) => records(x.needs).map((q) => rankNeed(q).text))]);
 }
@@ -1452,7 +1536,7 @@ function drawItem(id, item, rank, openCount) {
   v.chips.hidden = !v.chips.childElementCount;
 
   v.priority.replaceChildren();
-  if (rank) { v.priority.append(el("span", "label", "Priority " + rank + " of " + openCount)); if (item.priorityReason) withCode(v.priority, item.priorityReason); }
+  if (rank) { v.priority.append(el("span", "label", "Priority " + rank + " of " + openCount)); if (id === cardId && blocks(item)) withCode(v.priority, sentence(item.blocking) + " "); if (item.priorityReason) withCode(v.priority, item.priorityReason); }
   v.priority.hidden = !rank;
   if (changedKey(v, "ask", item.ask)) { v.ask.replaceChildren(); withCode(v.ask, item.ask || ""); }
   v.ask.hidden = !item.ask || item.ask === item.title;
@@ -1468,7 +1552,7 @@ function drawItem(id, item, rank, openCount) {
     v.reask.append(el("p", "", "Asked again after your note on " + when(shown.at) + "."), yours, replyLine(shown.reply, id + "|asked-reply|" + shown.at));
   }
   v.reask.hidden = !shown;
-  if (changedKey(v, "context", item.context)) setHtml(v.context, item.context || "");
+  if (changedKey(v, "context", item.context)) { setHtml(v.context, item.context || ""); const first = v.context.firstElementChild; if (first && first.tagName === "P" && /^\s*In short\b/i.test(first.textContent)) first.classList.add("in-short"); }
   v.context.hidden = !item.context;
 
   const choices = records(item.choices);
@@ -1497,14 +1581,14 @@ function drawItem(id, item, rank, openCount) {
   v.opts.setAttribute("aria-label", item.title || "Options");
 
   v.pick.replaceChildren();
-  if (item.pick && open) { v.pick.append(el("span", "label", "My pick")); withCode(v.pick, item.pick); }
+  if (item.pick && open) { v.pick.append(el("span", "label", id === cardId ? "Why this one:" : "My pick")); withCode(v.pick, item.pick); }
   v.pick.hidden = !item.pick || !open;
 
   v.meta.replaceChildren();
   for (const [term, value] of [["Blocking", blocks(item) ? item.blocking : ""], ["Effort", item.effort], ["Cost to build", item.cost], ["Undo", item.undo], ["Unblocks", item.unblocks], ["Closed", item.status === "done" ? when(closedAt(item)) : ""], ["Outcome", item.outcome]]) {
-    if (!value) continue; v.meta.append(el("dt", "", term), withCode(el("dd"), value));
+    if (!value) continue; const cls = term === "Blocking" ? "of-blocking" : ""; v.meta.append(el("dt", cls, term), withCode(el("dd", cls), value));
   }
-  v.meta.hidden = !v.meta.childElementCount;
+  v.meta.hidden = !v.meta.childElementCount || (id === cardId && !v.meta.querySelector("dt:not(.of-blocking)"));
   if (changedKey(v, "details", item.details)) setHtml(v.moreBody, item.details || "");
   v.more.hidden = !item.details && !item.source;
   const doer = forMe(item);
@@ -1518,7 +1602,7 @@ function drawItem(id, item, rank, openCount) {
   if (changedKey(v, "prompt", [item.prompt, doer])) { v.prompt.replaceChildren(); if (item.prompt) { v.prompt.append(el("span", "label", doer ? "When you're ready, paste this into the chat" : "The prompt to paste into the chat, when ready")); v.prompt.append(commandBlock(item.prompt, "Copy prompt")); } }
   v.prompt.hidden = !item.prompt || !open;
 
-  v.noteText.textContent = item.input || (choices.length ? "Note (optional)" : "Your answer");
+  v.noteText.textContent = item.input || (id === cardId ? (item.group === "yours" ? "How did it go?" : choices.length ? "Note, if the answer needs one" : "Your answer") : choices.length ? "Note (optional)" : "Your answer");
   v.note.setAttribute("aria-label", (item.ref ? item.ref + ", " : "") + v.noteText.textContent);   // the label also holds "Clear my answer"
   v.boxLabel.hidden = v.note.hidden = !open || hasRank(item);   // a list has a note on each row; the box holds the order as text
   v.note.disabled = !interactive;
@@ -1655,8 +1739,8 @@ function renderNow() {
   for (const [id, v] of views) if (!items.has(id)) { v.root.remove(); views.delete(id); }
   sectionViews.get("open").title.textContent = person.length || urgent.length ? "Other open questions" : "Open questions";
   if (!open.length) sectionViews.get("open").list.replaceChildren(el("p", "blurb", "Nothing is open right now. New questions appear here as they're added."));
-  renderPanels(); renderCard(); if (boardOn) renderBoard(all, doneList);
-  renderFree(); renderFeed(); paintFeedFold(); renderTally(open); renderSubmit(); renderBulk(open);
+  renderPanels(); if (boardOn) lendAll(); renderCard(); if (boardOn) renderBoard(all, doneList);
+  renderFree(); renderFeed(); paintNews(); paintFeedFold(); renderTally(open); renderSubmit(); renderBulk(open);
   for (const node of [$("lede"), $("feed-list"), $("others-anything-else"), sectionViews.get("panels").list]) { linkRefs(node); localTimes(node); }
 }
 
@@ -1665,8 +1749,7 @@ function renderNow() {
 // list"). Its cards only point at the list's: an opened one is the list's own card, moved into the panel, so everything a
 // question can do works there and is written once.
 const LANES = [["you", "Your move"], ["ready", "Ready to send"], ["claude", "Claude’s move"], ["later", "Scheduled"], ["done", "Done"]];
-const LANE_EMPTY = { you: "Nothing needs you right now. New questions land here, the most urgent at the top.", ready: "Your answers wait here until you press Submit.",
-  claude: "Nothing you sent is waiting for Claude.", later: "Nothing is scheduled.", done: "Nothing is done yet." };
+const LANE_EMPTY = { you: "Nothing needs you right now. Claude carries on, and new questions land here, the most urgent at the top.", claude: "", later: "", done: "" };
 const DONE_SHOWN = 8;
 let boardOn = load("oq:view") === "board", cardId = null, doneAll = false, dragged = null;
 const lanes = new Map(), tiles = new Map();   // lane -> its nodes; itemId -> {root, open, sig, lane}
@@ -1681,16 +1764,32 @@ function laneOf(id, item) {
   // An answer just taken back is still in the store for a moment: it doesn't send the card to Claude on its way back.
   return !forMe(item) || currentAnswers(item, id).some(([uid]) => decides(item, uid) && !(uid === me && drafts.has(id))) ? "claude" : "you";
 }
+// The list's own nodes stand in the board while it shows, each leaving a mark where it goes back to: written once, they
+// work in both.
+const homes = new Map();             // node -> the mark it left in the list
+function lend(node, to, before = null) {
+  if (!homes.has(node)) { const mark = document.createComment(""); node.replaceWith(mark); homes.set(node, mark); }
+  if (node.parentNode !== to) to.insertBefore(node, before);
+}
+function lendAll() {
+  const say = $("under-say"), links = $("under-links"), news = $("news-body"), foot = $("news-foot");
+  for (const id of ["eyebrow", "title"]) lend($(id), $("band-text"), $("band-say"));
+  lend($("lede"), $("band-say")); lend($("submitBtn"), $("band-acts"));
+  lend($("status"), say, $("warnBtn")); lend($("submitLine"), say); lend($("viewBtn"), links);
+  lend($("feed-section"), news); if (sectionViews.size) lend(sectionViews.get("panels").root, news);
+  for (const id of ["unsafe", "delegated", "footer", "copyOut"]) lend($(id), news);
+  lend($("pingBtn"), foot); lend($("copyBtn"), readOnly ? links : foot); $("copyBtn").className = readOnly ? "plain" : "";      // where nothing can be saved, copying is the way out
+  if (lanes.size) lend($("free-section"), lanes.get("ready").lane);
+}
+function sendHome() { for (const [node, mark] of homes) mark.replaceWith(node); homes.clear(); }
 function buildBoard() {
-  const root = el("section", "section"), tools = el("div", "board-tools"), find = el("input"), tabs = el("nav", "tabs"), board = el("div", "board");
+  const root = el("section", "section"), tabs = el("nav", "tabs"), board = el("div", "board");
   root.id = "section-board"; root.setAttribute("aria-label", "Board"); board.id = "board"; tabs.setAttribute("aria-label", "Columns");
-  find.type = "search"; find.id = "boardFind"; find.placeholder = "Find a card"; find.setAttribute("aria-label", "Find a card, by words or its number"); find.addEventListener("input", render);
-  tools.append(find);
   for (const [key, name] of LANES) {
-    const lane = el("section", "lane"), h = el("h2", "", name), count = el("span", "count"), list = el("div", "tiles"), tab = el("button", "", name), n = el("span", "count");
-    lane.dataset.lane = key; lane.setAttribute("aria-label", name); h.append(count); lane.append(h, list); board.append(lane);
+    const lane = el("section", "lane"), head = el("header"), count = el("span", "count"), list = el("div", "tiles"), tab = el("button", "", name), n = el("span", "count");
+    lane.dataset.lane = key; lane.setAttribute("aria-label", name); head.append(el("h2", "", name), count); lane.append(head, list); board.append(lane);
     tab.type = "button"; tab.append(" ", n); tab.addEventListener("click", () => board.scrollTo({ left: lane.offsetLeft - board.firstChild.offsetLeft, behavior: "smooth" })); tabs.append(tab);
-    lanes.set(key, { lane, count, list, tab, n, empty: el("p", "blurb", LANE_EMPTY[key]), subs: {} });
+    lanes.set(key, { lane, count, list, tab, n, empty: el("p", "blurb"), subs: {} });
   }
   board.addEventListener("scroll", fitBoardSoon, { passive: true });
   // Dropped on Ready to send, a card takes its recommended answer; dropped back, the answer is taken back.
@@ -1700,16 +1799,68 @@ function buildBoard() {
   board.addEventListener("dragover", (e) => { const to = goes(e); if (to) e.preventDefault(); mark(to); });
   board.addEventListener("drop", (e) => { const to = goes(e), id = dragged; if (!to) return; e.preventDefault(); if (to.dataset.lane === "ready") pickBest(id); else takeBack(id); });
   board.addEventListener("dragend", () => { const t = tiles.get(dragged); if (t) t.root.classList.remove("is-dragged"); dragged = null; mark(null); });
-  root.append(tools, tabs, board); root.hidden = !boardOn;
+  root.append(tabs, board); root.hidden = !boardOn;
   return root;
 }
 function canAnswer(item) { return Boolean(db) && Boolean(me) && !readOnly && ["open", "standing"].includes(sectionOf(item)); }
+// The answer a card can take with one press: the recommended one, or for a step only they can take, that it's done.
+function stepDone(item) { if (item.group !== "yours" || !forMe(item) || !canAnswer(item) || hasRank(item)) return undefined; const all = records(item.choices); return all.length > 1 ? undefined : all[0] || { key: "", label: "" }; }
 function bestOf(item) { return item.group !== "yours" && forMe(item) && canAnswer(item) ? records(item.choices).find((c) => c.primary) : undefined; }
-function pickBest(id) { const c = items.has(id) && !isUnsent(id) && bestOf(items.get(id)); if (c) choose(id, c); }
-function takeBack(id) {
-  const a = myAnswer(id); if (!a || !canAnswer(items.get(id))) return;
-  takenBack.set(id, { choice: a.choice || "", choiceLabel: a.choiceLabel || "", note: a.note || "" });
-  views.get(id).clear.click();
+function pickBest(id) {
+  const item = items.get(id), c = item && !isUnsent(id) && (bestOf(item) || stepDone(item)); if (!c) return;
+  const kept = takenBack.get(id), typed = noteValue(id, myAnswer(id)) || (kept && kept.note) || (c.key ? "" : "Done.");     // a note taken back with its answer comes back with the next
+  clearTimeout(pending.get(id)); pending.delete(id);
+  saveMine(id, { choice: c.key, choiceLabel: c.label, note: typed, at: answerStamp(id) });
+  toast((item.ref || "It") + " is ready to send: " + (item.group === "yours" ? "done" : clip(String(c.label), 60)), () => takeBack(id, true));
+}
+function takeBack(id, quiet) {
+  const a = myAnswer(id), item = items.get(id); if (!a || !item || !canAnswer(item)) return;
+  const was = { choice: a.choice || "", choiceLabel: a.choiceLabel || "", note: a.note || "" };
+  takenBack.set(id, was); views.get(id).clear.click();
+  if (!quiet) toast((item.ref || "It") + " is back in Your move", () => { if (items.has(id) && canAnswer(items.get(id))) saveMine(id, { ...was, at: answerStamp(id) }); });
+}
+// One line at the foot of the screen, with Undo. It waits while the pointer or the keyboard is on it, and stands in the
+// open panel, since nothing outside one can be pressed.
+let toastTimer = 0;
+function toast(text, undo) {
+  const box = $("toast"), b = el("button", "", undo ? "Undo" : "OK"), open = [...document.querySelectorAll("dialog[open]")].pop(), at = open || document.querySelector(".wrap");
+  const end = () => { clearTimeout(toastTimer); box.replaceChildren(); }, later = () => { clearTimeout(toastTimer); toastTimer = setTimeout(() => { if (box.matches(":hover, :focus-within")) later(); else end(); }, 8000); };
+  if (box.parentElement !== at) at.append(box);
+  b.type = "button"; b.addEventListener("click", () => { end(); if (undo) undo(); }); box.replaceChildren(el("span", "", text), b); later();
+}
+function sentence(text) { const t = String(text || "").trim(); return !t || /[.!?…]$/.test(t) ? t : t + "."; }
+function tagsOf(id, item, lane) {
+  const tags = [el("span", "ref", item.ref || "")], chip = (cls, text) => tags.push(el("span", "chip" + cls, text)), k = kinds().yours;
+  if (blocks(item) && lane !== "claude") chip(" blocking", "Blocking");
+  if (item.group === "yours" && forMe(item) && lane !== "done") chip(" hand", k === DEFAULT_KINDS.yours ? "Only you can do this" : k);
+  if (item.for && lane !== "done") chip(" for", forLabel(item));
+  if (item.due && lane !== "done") chip("", item.due);
+  if (strayStatus.has(id)) chip("", "Stored as “" + strayStatus.get(id) + "”");
+  return tags;
+}
+// What a card says of the answer to it, and of where that stands.
+function saidOf(id, item, lane) {
+  const out = [], line = (before, text) => { const p = el("p", "tile-said", before); p.append(withCode(el("b"), text)); out.push(p); }, note = (cls, text, live) => { const p = el("p", cls); if (live) p.append(el("i", "live")); out.push(withCode(p, text)); };
+  const ranked = hasRank(item), quote = (a) => "“" + clip(String(a.note).trim(), 120) + "”", mine = myAnswer(id);
+  if (lane === "ready") {
+    const pick = pickText(item, mine); if (pick || ranked) line("", ranked ? "Your order" : pick);
+    if (String(mine.note || "").trim()) note("tile-note", quote(mine));
+  } else if (lane === "claude" || lane === "done") {
+    const deciding = currentAnswers(item, id).filter(([uid]) => lane === "done" || decides(item, uid));
+    for (const [uid, a] of deciding) {
+      const who = uid === me ? (lane === "done" ? "" : "You said: ") : labelFor(uid) + " said: ", pick = pickText(item, a);
+      if (ranked || pick) line(who, ranked ? "an order" : pick); else if (String(a.note || "").trim()) line(who, quote(a));
+    }
+    if (lane === "done") { if (item.outcome) note("tile-why", item.outcome); }
+    else if (!deciding.length) note("tile-why", item.for === "owner" ? "Waiting for the owner’s answer." : "Waiting for a collaborator’s answer.");
+    else if (!waitsForClaude(id)) note("tile-why", "Not submitted yet.");
+    else { const read = deciding.some(([uid]) => !pendingSubmit(uid)); note("tile-why", read ? "Claude has read it and is on it." : "Sent. Claude hasn’t read it yet.", read); }
+  } else if (lane === "later") { if (item.ask || item.priorityReason) note("tile-why", item.ask || item.priorityReason); }
+  else {
+    const why = blocks(item) ? item.blocking : item.priorityReason, state = foldSummary(id, item);
+    if (state !== "Not answered yet.") note("tile-why", state); else if (why || (item.ask && item.ask !== item.title)) note("tile-why", why || item.ask);
+  }
+  return out;
 }
 function tileOf(id, item, lane) {
   let t = tiles.get(id);
@@ -1718,33 +1869,24 @@ function tileOf(id, item, lane) {
     t.open.addEventListener("click", () => openCard(id)); tiles.set(id, t);
   }
   if (lane === "ready" || lane === "done") takenBack.delete(id);
-  const sig = JSON.stringify([lane, views.get(id).sig, takenBack.has(id), waitsForClaude(id), finePointer.matches]);
+  const sig = JSON.stringify([lane, views.get(id).sig, waitsForClaude(id), finePointer.matches]);
   if (t.sig === sig) return t;
   t.sig = sig; t.lane = lane;
-  const head = el("div", "tile-head"), h = el("h3"), best = lane === "you" ? bestOf(item) : undefined, chip = (cls, text) => head.append(el("span", "chip" + cls, text));
-  const back = lane === "ready" && !hasRank(item) && canAnswer(item);
-  t.root.classList.toggle("not-mine", !forMe(item)); t.root.draggable = finePointer.matches && Boolean(best || back);
-  head.append(el("span", "ref", item.ref || ""));
-  if (blocks(item)) chip(" blocking", "Blocking");
-  if (item.group === "yours" && lane !== "done") chip("", kinds().yours);
-  if (item.for && lane !== "done") chip(" for", forLabel(item));
-  if (item.due && lane !== "done") chip(" due", item.due);
-  if (strayStatus.has(id)) chip(" low", "Stored as “" + strayStatus.get(id) + "”");
-  t.open.replaceChildren(); withCode(t.open, item.title || item.ask || item.ref || "Question"); h.append(t.open); t.root.replaceChildren(head, h);
-  const why = blocks(item) ? item.blocking : item.priorityReason, line = foldSummary(id, item);
-  if (lane === "you" && why) t.root.append(withCode(el("p", "tile-why"), why));
-  if (line !== "Not answered yet." && lane !== "later") t.root.append(withCode(el("p", "tile-said"), line));
-  if (lane === "done" && closedAt(item)) t.root.append(el("span", "stamp", when(closedAt(item))));
+  const head = el("div", "tags"), h = el("h3"), best = lane === "you" ? bestOf(item) : undefined, back = lane === "ready" && !hasRank(item) && canAnswer(item), name = item.ref || item.title || "this question";
+  t.root.classList.toggle("small", lane !== "you" && lane !== "ready"); t.root.draggable = finePointer.matches && Boolean(best || back || (lane === "you" && stepDone(item)));
+  head.append(...tagsOf(id, item, lane));
+  t.open.replaceChildren(); withCode(t.open, item.title || item.ask || item.ref || "Question"); h.append(t.open);
+  t.root.replaceChildren(head, h, ...saidOf(id, item, lane));
   const act = (left, text, label, run) => { const row = el("div", "tile-act"), b = el("button", "", text); b.type = "button"; b.setAttribute("aria-label", label); b.addEventListener("click", run); row.append(left, b); t.root.append(row); };
-  const name = item.ref || item.title || "this question";
-  if (takenBack.has(id)) act(el("span", "", "Answer taken back"), "Undo", "Undo taking back the answer to " + name, () => { saveMine(id, { ...takenBack.get(id), at: answerStamp(id) }); });
-  else if (best) { const left = el("span"); left.append(el("span", "badge", "Recommended")); act(withCode(left, best.label), "Pick", "Pick “" + best.label + "” for " + name, () => pickBest(id)); }
+  if (best) { const left = el("span"); left.append(el("small", "", "Recommended"), withCode(el("b"), best.label)); act(left, "Pick", "Pick “" + best.label + "” for " + name, () => pickBest(id)); }
   if (back) act(el("span", "", "Not sent yet"), "Take back", "Take back the answer to " + name, () => takeBack(id));
+  localTimes(t.root);
   return t;
 }
 function renderBoard(all, doneList) {
   const at = document.activeElement instanceof Element ? document.activeElement.closest(".tile") : null, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const words = $("boardFind").value.trim().toLowerCase().split(/\s+/).filter(Boolean), from = new Map(), got = new Map(LANES.map(([key]) => [key, []]));
+  const narrow = getComputedStyle($("board")).display === "flex";
   for (const [id, it] of [...all.filter(([, it]) => sectionOf(it) !== "done"), ...doneList]) got.get(laneOf(id, it)).push([id, it]);
   const found = ([id, it]) => { if (!words.length) return true; const mine = myAnswer(id), text = [it.ref, itemText(it), foldSummary(id, it), mine && mine.note].join(" ").toLowerCase(); return words.every((w) => text.includes(w)); };
   for (const [key, view] of lanes) {
@@ -1754,30 +1896,39 @@ function renderBoard(all, doneList) {
       const part = key === "you" ? (it.standing === true ? "Always here" : it.lowPriority ? "Can wait" : "") : key === "claude" && !waitsForClaude(id) ? "Waiting for someone else" : "";
       if (!parts.has(part)) parts.set(part, []); parts.get(part).push(tileOf(id, it, key).root);
     }
-    for (const part of ["", "Can wait", "Always here", "Waiting for someone else"]) if (parts.has(part)) { if (part) nodes.push(view.subs[part] = view.subs[part] || el("p", "blurb sub", part)); nodes.push(...parts.get(part)); }
-    view.empty.textContent = words.length && list.length ? "No card here matches." : LANE_EMPTY[key]; if (!shown.length) nodes.push(view.empty);
+    for (const part of ["", "Can wait", "Always here", "Waiting for someone else"]) if (parts.has(part)) { if (part) nodes.push(view.subs[part] = view.subs[part] || el("p", "sub", part)); nodes.push(...parts.get(part)); }
+    view.empty.textContent = words.length && list.length ? "No card here matches." : key === "ready" ? "Your answers wait here until you submit them. Pick one on a card" + (finePointer.matches ? ", or drop a card here to go with the recommended answer." : ".") : LANE_EMPTY[key];
+    if (!shown.length && view.empty.textContent) nodes.push(view.empty);
     if (cut.length < shown.length) { view.all = view.all || (() => { const b = el("button"); b.type = "button"; b.addEventListener("click", () => { doneAll = true; render(); }); return b; })(); view.all.textContent = "Show all " + shown.length; nodes.push(view.all); }
-    if (key === "ready") {
-      const free = Boolean(me) && isUnsent(FREE_ID); view.free = view.free || el("p", "blurb", "Your note under Anything else goes with them.");
-      if (free && shown.length) nodes.push(view.free); view.lane.classList.toggle("has-unsent", list.length > 0);
-    }
+    if (key === "ready") view.lane.classList.toggle("has-unsent", list.length > 0);
     place(view.list, nodes); view.count.textContent = view.n.textContent = String(list.length);
   }
   for (const id of tiles.keys()) if (!items.has(id)) tiles.delete(id);
-  // A card that changed columns is seen to go there.
-  for (const [id, was] of from) { const root = tiles.get(id).root, is = root.getBoundingClientRect(); if (is.width) root.animate([{ transform: "translate(" + (was.left - is.left) + "px," + (was.top - is.top) + "px)", zIndex: 2 }, { transform: "none", zIndex: 2 }], { duration: 260, easing: "ease-out" }); }
-  if (at && at.isConnected && !at.contains(document.activeElement)) at.querySelector(".tile-open").focus({ preventScroll: true });
+  // A card that changed columns is seen to go there: a copy flies, since a column cuts off what leaves it.
+  for (const [id, was] of [...from].slice(0, 8)) {
+    const root = tiles.get(id).root, is = root.getBoundingClientRect(); if (!is.width || !was.width) continue;
+    const copy = root.cloneNode(true); copy.classList.add("is-flying"); copy.removeAttribute("data-id"); copy.inert = true; copy.setAttribute("aria-hidden", "true");
+    Object.assign(copy.style, { left: is.left + "px", top: is.top + "px", width: is.width + "px" }); document.querySelector(".wrap").append(copy); root.classList.add("is-away");
+    const land = () => { copy.remove(); root.classList.remove("is-away"); };
+    copy.animate([{ transform: "translate(" + (was.left - is.left) + "px," + (was.top - is.top) + "px)" }, { transform: "none" }], { duration: 280, easing: "ease-out" }).finished.then(land, land);
+  }
+  if (at && at.isConnected) {
+    if (!at.contains(document.activeElement)) at.querySelector(".tile-open").focus({ preventScroll: true });
+    if (from.has(at.dataset.id) && !narrow) { const list = at.parentElement, a = at.getBoundingClientRect(), b = list.getBoundingClientRect(); if (a.top < b.top) list.scrollTop += a.top - b.top - 4; else if (a.bottom > b.bottom) list.scrollTop += Math.min(a.bottom - b.bottom + 14, a.top - b.top - 4); }
+  }
   fitBoardSoon();
 }
-// On a phone one column shows at a time: the board is as tall as that one, so a short column has no empty page under it.
+// On a phone one column shows at a time, and the tab of that one is marked. Where the host makes this frame as tall as the
+// page, the window's height is thousands of pixels: the board keeps to a screen's.
 let fitFrame = 0;
+function tallFrame() { return innerHeight > screen.height * 1.2; }
 function fitBoardSoon() { if (!fitFrame) fitFrame = requestAnimationFrame(fitBoard); }
 function fitBoard() {
-  fitFrame = 0; const board = $("board"); if (!board || !boardOn) return;
-  const all = [...lanes.values()], narrow = getComputedStyle(board).display === "flex", x = board.scrollLeft + board.firstChild.offsetLeft;
-  const now = all.reduce((a, b) => Math.abs(b.lane.offsetLeft - x) < Math.abs(a.lane.offsetLeft - x) ? b : a);
-  board.style.height = narrow ? now.lane.offsetHeight + "px" : "";
-  for (const v of all) { const on = String(v === now); if (v.tab.getAttribute("aria-current") !== on) { v.tab.setAttribute("aria-current", on); if (narrow && v === now) { const bar = v.tab.parentElement; bar.scrollTo({ left: v.tab.offsetLeft - bar.offsetLeft - 40, behavior: "smooth" }); } } }
+  fitFrame = 0; const board = $("board"); if (!boardOn) return;
+  document.querySelector(".wrap").style.setProperty("--b-h", tallFrame() ? Math.round(screen.height * .88) + "px" : "100%");
+  if (!board || getComputedStyle(board).display !== "flex") return;
+  const all = [...lanes.values()], x = board.scrollLeft + board.firstChild.offsetLeft, now = all.reduce((a, b) => Math.abs(b.lane.offsetLeft - x) < Math.abs(a.lane.offsetLeft - x) ? b : a);
+  for (const v of all) { const on = String(v === now); if (v.tab.getAttribute("aria-current") !== on) { v.tab.setAttribute("aria-current", on); if (v === now) { const bar = v.tab.parentElement; bar.scrollTo({ left: v.tab.offsetLeft - bar.offsetLeft - 40, behavior: "smooth" }); } } }
 }
 addEventListener("resize", fitBoardSoon);
 
@@ -1786,14 +1937,30 @@ function inPanel() { return cardId && views.has(cardId) ? views.get(cardId).root
 function stopPlaying(root) { for (const b of root.querySelectorAll("[data-play]")) if (players.has(b)) b.click(); }   // moved or hidden, a build starts again, unseen
 function openCard(id) {
   if (!items.has(id) || id === cardId) return;
-  const panel = $("card"), tile = tiles.get(id), old = inPanel();
+  const panel = $("card"), old = inPanel();
   if (old) { closePeek(false); stopPlaying(old); if (old.contains(document.activeElement)) document.activeElement.blur(); }
   cardId = id; render();
-  // Where the host makes this frame as tall as the page, the window's height is thousands of pixels: the panel opens by its card.
-  const tall = innerHeight > screen.height * 1.2, from = tile && tile.root.isConnected ? tile.root.getBoundingClientRect().top : 0;
-  if (!panel.open) { Object.assign(panel.style, tall ? { top: Math.max(0, Math.min(from, innerHeight - screen.height)) + "px", bottom: "auto", height: Math.round(screen.height * .85) + "px" } : { top: "", bottom: "", height: "" }); panel.showModal(); }
+  if (!panel.open) showPanel(panel);
   $("card-body").scrollTop = 0; $("card-body").focus({ preventScroll: true });
   const r = views.get(id).rank; if (r) for (const row of rankAll(r)) rankGrow(row.own);   // hidden, its notes had no height to take
+}
+function showPanel(panel) { Object.assign(panel.style, tallFrame() ? { bottom: "auto", height: Math.round(screen.height * .88) + "px" } : { bottom: "", height: "" }); panel.showModal(); }
+// For information, panels (a build, downloads), warnings and the two buttons the board has no other room for.
+function openNews(at) {
+  const panel = $("news"); if (!panel.open) { showPanel(panel); $("news-body").scrollTop = 0; $("news-body").focus({ preventScroll: true }); }
+  if (at) at.scrollIntoView({ block: "start" });
+  paintNews();
+}
+function closeNews() { if ($("news").open) $("news").close(); }
+let newsSeen = load("oq:news") || "";
+function paintNews() {
+  if (!boardOn) return;
+  const all = feedKept(), newest = all.length ? String(all[0][1].at) : "";
+  if ($("news").open && newest && newest !== newsSeen) { newsSeen = newest; store("oq:news", newest); }
+  const n = all.filter(([, f]) => !(msOf(f.at) <= msOf(newsSeen))).length, b = $("newsBtn");
+  b.textContent = n ? "News " + n : "News"; b.setAttribute("aria-label", "News from Claude" + (n ? ", " + n + " new" : ""));
+  const links = $("under-links"), panels = records(config.panels), heads = [...sectionViews.get("panels").list.children];
+  place(links, [...heads.map((h, i) => { h.opener = h.opener || (() => { const o = el("button", "plain"); o.type = "button"; o.addEventListener("click", () => openNews(h)); return o; })(); h.opener.textContent = panels[i] && panels[i].title || "More"; return h.opener; }), ...[$("copyBtn"), $("viewBtn")].filter((x) => x.parentNode === links)]);
 }
 function closeCard() { if ($("card").open) $("card").close(); }
 function cardClosed() {
@@ -1806,25 +1973,33 @@ function renderCard() {
   const root = inPanel(); if (!cardId) return;
   if (!root || !items.has(cardId)) { cardId = null; $("card-body").replaceChildren(); closeCard(); return; }
   place($("card-body"), [root]);
-  const item = items.get(cardId), lane = laneOf(cardId, item), ids = sorted().map(([id]) => id), i = ids.indexOf(cardId);
-  $("card").setAttribute("aria-label", [item.ref, item.title].filter(Boolean).join(" ")); $("card-lane").textContent = LANES.find(([key]) => key === lane)[1];
-  const next = [...ids.slice(i + 1), ...ids.slice(0, i)].find((id) => !items.get(id).standing && laneOf(id, items.get(id)) === "you"), foot = $("card-foot");
-  foot.hidden = lane !== "you" && lane !== "ready"; if (foot.hidden) return;
-  if (!foot.childElementCount) { const b = el("button"); b.type = "button"; b.addEventListener("click", () => { if (b.dataset.next) openCard(b.dataset.next); else closeCard(); }); foot.append(el("span"), b); }
-  const [say, go] = foot.children;
-  say.textContent = lane === "ready" ? "Ready to send." : canAnswer(item) ? "Your answer saves as you go." : "";
-  go.dataset.next = next || ""; go.className = lane === "ready" ? "primary" : "";
-  go.textContent = next ? (lane === "ready" ? "Next: " : "Skip to ") + clip(String(items.get(next).title || items.get(next).ref || "the next question"), 48) : "Back to the board";
+  const id = cardId, item = items.get(id), lane = laneOf(id, item), ids = sorted().map(([k]) => k), i = ids.indexOf(id), foot = $("card-foot"), body = $("card-body"), ask = String(item.ask || "");
+  $("card").setAttribute("aria-label", [item.ref, item.title].filter(Boolean).join(" ")); $("card").classList.toggle("is-wide", hasRank(item));
+  // The question is the headline. One that runs on for lines reads badly so large: then its title is.
+  body.classList.toggle("has-title", !ask || ask.length > 220 || ask.trim().includes("\n"));
+  const step = stepDone(item); body.classList.toggle("has-done", Boolean(step && step.key));
+  $("card-tags").replaceChildren(...tagsOf(id, item, lane), el("span", "chip", LANES.find(([key]) => key === lane)[1]));
+  const next = [...ids.slice(i + 1), ...ids.slice(0, i)].find((k) => !items.get(k).standing && laneOf(k, items.get(k)) === "you");
+  foot.hidden = !canAnswer(item) || (lane !== "you" && lane !== "ready"); if (foot.hidden) return;
+  const button = (cls, text, run) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", run); return b; }, on = foot.contains(document.activeElement), title = (k) => clip(String(items.get(k).title || items.get(k).ref || "the next question"), 48);
+  const key = JSON.stringify([id, lane, next || "", next ? title(next) : "", Boolean(step), hasRank(item)]); if (foot.dataset.key === key) return; foot.dataset.key = key;
+  if (lane === "ready") foot.replaceChildren(hasRank(item) ? el("span", "", "Ready to send.") : button("plain", "Take it back", () => takeBack(id)), next ? button("go", "Next: " + title(next), () => openCard(next)) : button("go", "Back to the board", closeCard));
+  else if (step) foot.replaceChildren(el("span", "", "Say how it went, then mark it."), button("go", "I’ve done it", () => { pickBest(id); }));
+  else foot.replaceChildren(el("span", "", hasRank(item) ? "Change the order to move this to Ready to send." : records(item.choices).length ? "Pick an answer to move this to Ready to send." : "Write your answer to move this to Ready to send."), ...(next ? [button("", "Skip", () => openCard(next))] : []));
+  if (on) (foot.querySelector(".go") || foot.querySelector("button") || body).focus({ preventScroll: true });
 }
 function setView(on) {
-  closeCard(); boardOn = on; store("oq:view", on ? "board" : undefined);
-  if (on) for (const v of views.values()) stopPlaying(v.root);
-  paintView(); render(); fitBoardSoon(); placeFreeSoon();
+  closeCard(); closeNews(); boardOn = on; store("oq:view", on ? "board" : undefined);
+  for (const v of views.values()) stopPlaying(v.root); stopPlaying(document);
+  paintView(); render(); fitBoardSoon(); placeFreeSoon(); scrollTo(0, 0); $("viewBtn").focus({ preventScroll: true });
 }
 function paintView() {
-  document.querySelector(".wrap").classList.toggle("is-board", boardOn);
-  $("viewBtn").textContent = boardOn ? "List view" : "Board view";
+  for (const n of [document.body, document.querySelector(".wrap")]) n.classList.toggle("is-board", boardOn);
+  if (boardOn) lendAll(); else { sendHome(); $("toast").replaceChildren(); $("copyBtn").className = ""; }
+  $("viewBtn").textContent = boardOn ? "List view" : "Board view"; $("viewBtn").className = boardOn ? "plain" : "link";
+  $("note-anything-else").placeholder = boardOn ? "A wish, a worry, a question" : "";
   if ($("section-board")) $("section-board").hidden = !boardOn;
+  fitBoard();
 }
 
 // Waiting for Claude only once submitted: Claude takes in an answer when its writer has pressed Submit after it, and the
@@ -1844,6 +2019,10 @@ function renderTally(open) {
   if (answered > sent) parts.push((answered - sent) + " answered, not yet submitted");
   if (!needs && !answered) parts.push("nothing waits on you");
   if (parts.length) t.append(el("span", "", parts.join(". ") + "."));
+  const mineOpen = open.filter(([id, it]) => !isAnswered(id) && forMe(it)), steps = mineOpen.filter(([, it]) => it.group === "yours").length, asks = mineOpen.length - steps;
+  const noun = mineOpen.every(([, it]) => it.group === "yours" || isDecision(it)) ? "decision" : "question";
+  const wait = [asks ? asks + " " + noun + (asks === 1 ? "" : "s") : "", steps ? (steps === 1 ? "one step" : steps + " steps") + " only you can take" : ""].filter(Boolean).join(" and ");
+  $("band-needs").textContent = (wait ? wait.charAt(0).toUpperCase() + wait.slice(1) + (mineOpen.length === 1 ? " waits" : " wait") + " for you. " : "Nothing waits for you. ");
   const answerable = open.length;
   $("fill").style.width = (answerable ? 100 * answered / answerable : 0) + "%";
   $("plabel").textContent = answered + " of " + answerable + " answered";
@@ -1851,7 +2030,7 @@ function renderTally(open) {
 
 function renderBulk(open) {
   const b = $("bulkBtn"); if (!b) return;
-  const spot = boardOn ? $("boardFind").parentElement : $("section-open").querySelector(".section-head"); if (b.parentElement !== spot) spot.append(b);
+  const you = lanes.get("you"), spot = boardOn ? you.lane : $("section-open").querySelector(".section-head"); if (b.parentElement !== spot) spot.insertBefore(b, boardOn ? you.list : null);
   const bulk = isObj(config.bulk) && config.bulk.kind ? config.bulk : null;
   const list = bulk ? open.filter(([id, it]) => it.group === bulk.kind && !isAnswered(id) && records(it.choices).some((c) => c.primary)) : [];
   b.hidden = list.length < 2; b.disabled = !db || !me || readOnly;
@@ -1892,10 +2071,11 @@ const freeSection = $("free-section");
 let freeFull = 0, freeFrame = 0;
 function placeFree() {
   freeFrame = 0;
+  if (boardOn) { freeSection.classList.remove("is-stuck"); document.documentElement.style.setProperty("--free-h", "0px"); return; }   // it has its place in a column
   if (freeSection.hidden) return;
   const stuck = freeSection.classList.contains("is-stuck");
   if (!stuck) freeFull = freeSection.offsetHeight;
-  const wrap = freeSection.parentElement;
+  const wrap = freeSection.parentElement; if (!wrap) return;
   const top = $("queue").getBoundingClientRect().bottom + (parseFloat(getComputedStyle(wrap).rowGap) || 0);
   const stick = getComputedStyle(freeSection).position === "sticky" && top + freeFull > innerHeight + 1;
   freeSection.classList.toggle("is-stuck", stick);
@@ -1955,11 +2135,17 @@ function isUnsent(id) {
   const saved = realTime(a.at);
   return a === drafts.get(id) || Boolean(saved && !(at && saved <= at));
 }
+// On the board: what the button sends, as the column beside it shows it.
+function paintSend() {
+  const b = $("submitBtn"), note = Boolean(me) && isUnsent(FREE_ID), n = me ? unsentAnswers() - (note ? 1 : 0) : 0, again = Boolean(me && pendingSubmit(me));
+  b.textContent = submitting ? "Submitting…" : n ? "Submit " + n + (n === 1 ? " answer" : " answers") + (note ? " and a note" : "") : note ? "Submit your note" : again ? "Submit again" : "Submit";
+  b.disabled = !db || !me || readOnly || submitting || !(n || note || again);
+}
 function renderSubmit() {
   const b = $("submitBtn"); b.disabled = !db || !me || readOnly || submitting;
   const mine = me && people.get(me); const r = me && receipts.get(me);
   const unsent = me ? unsentAnswers() : 0;
-  b.textContent = submitting ? "Submitting…" : unsent ? "Submit " + unsent + (unsent === 1 ? " new answer" : " new answers") : mine && pendingSubmit(me) ? "Submit again" : "Submit answers";
+  if (boardOn) paintSend(); else b.textContent = submitting ? "Submitting…" : unsent ? "Submit " + unsent + (unsent === 1 ? " new answer" : " new answers") : mine && pendingSubmit(me) ? "Submit again" : "Submit answers";
   const line = $("submitLine"); line.replaceChildren();
   if (mine && mine.submittedAt) {
     if (r && String(r.readAt || "") >= String(mine.submittedAt)) line.append(el("span", "", "Claude took in your answers on " + when(r.readAt) + "."));
@@ -1972,22 +2158,25 @@ function renderSubmit() {
       else if (wakes(me)) how = "Claude is woken within seconds while this queue is open in Claude Desktop on the owner's laptop.";
       else if (isOwner) how = "Tell your Claude session you've answered.";
       else how = "The owner sees this and passes it on.";
-      line.append(el("span", "", "Submitted on " + when(mine.submittedAt) + ". " + how));
+      line.append(el("span", "pending", "Submitted on " + when(mine.submittedAt) + ". " + how));
     }
-    if (unsent) line.append(el("span", "", (unsent === 1 ? "1 answer since your last Submit isn't sent yet: Claude reads it" : unsent + " answers since your last Submit aren't sent yet: Claude reads them") + " after you submit."));
+    if (unsent) line.append(el("span", "unsent", (unsent === 1 ? "1 answer since your last Submit isn't sent yet: Claude reads it" : unsent + " answers since your last Submit aren't sent yet: Claude reads them") + " after you submit."));
   }
   for (const [uid] of people) {
     if (uid === me) continue; const at = pendingSubmit(uid); if (!at) continue;
     line.append(el("span", "", labelFor(uid) + " submitted on " + when(at) + (isOwner && !wakes(uid) ? ". Tell your Claude session when you want it read." : ".")));
   }
   const u = unsafe(), warn = $("unsafe");
-  const w = [];
+  const w = [], brief = [];
+  if (u.unattendedWake) brief.push("Unattended wake is on."); if (u.unattendedWake && u.collaboratorWake) brief.push("Collaborator wake is on.");
   if (u.unattendedWake) w.push("Unattended wake is on: the owner's submits start Claude with nobody watching.");
   if (u.unattendedWake && u.collaboratorWake) w.push("Collaborator wake is on: anyone this queue is shared with can start Claude by submitting.");
   // In the warning line, not the status line, where every render overwrote "That wasn't saved" with it.
   const wrong = futureAsked();
   if (wrong.length) w.push(wrong.join(", ") + (wrong.length === 1 ? " has" : " have") + " a time in the future (askedAt), a mistake by whoever wrote " + (wrong.length === 1 ? "it" : "them") + ": answers still count. Tell Claude to correct it.");
+  if (wrong.length) brief.push("A time is wrong.");
   warn.textContent = w.join(" "); warn.hidden = !w.length;
+  $("warnBtn").textContent = brief.join(" "); $("warnBtn").hidden = !brief.length; $("warnBtn").title = warn.textContent;
   const del = typeof config.delegated === "string" ? config.delegated.trim().replace(/[.\s]+$/, "") : "";
   $("delegated").textContent = del ? "Standing permission from the owner: collaborators may decide " + del + "." : "";
   $("delegated").hidden = !del;
@@ -2039,7 +2228,7 @@ async function submitAnswers() {
     const latest = Math.max(Date.now(), ...[...(answers.get(me) || new Map()).values()].map((a) => msOf(a.at) + 1).filter((t) => Number.isFinite(t) && t <= Date.now() + AHEAD_MS));
     const at = new Date(latest).toISOString();
     await touchPerson({ submittedAt: at });
-    setStatus("Submitted.");
+    setStatus("Submitted."); if (boardOn) toast("Sent to Claude");
     if (anchor) wakeClaude(at, anchor);   // only once the submit is stored, or a woken session could find nothing
   } catch (error) { handleWriteError(error); }
   finally { submitting = false; renderSubmit(); }
@@ -2072,8 +2261,8 @@ function asText() {
 }
 async function copyAll() {
   const text = asText() || "(no answers yet)"; const out = $("copyOut");
-  try { await navigator.clipboard.writeText(text); out.hidden = true; setStatus("Copied all answers."); }
-  catch (e) { out.hidden = false; out.value = text; out.focus(); out.select(); setStatus("Select the text below and copy it."); }
+  try { await navigator.clipboard.writeText(text); out.hidden = true; setStatus("Copied all answers."); if (boardOn) toast("Copied all answers"); }
+  catch (e) { out.hidden = false; if (boardOn) openNews(); out.value = text; out.focus(); out.select(); setStatus("Select the text below and copy it."); }
 }
 
 // ---- Ping ------------------------------------------------------------------
@@ -2261,11 +2450,17 @@ async function start() {
   $("expandAll").addEventListener("click", () => foldAll(false));
   $("collapseAll").addEventListener("click", () => foldAll(true));
   paintView(); $("viewBtn").addEventListener("click", () => setView(!boardOn));
+  $("boardFind").addEventListener("input", render);
+  $("newsBtn").addEventListener("click", () => openNews()); $("warnBtn").addEventListener("click", () => openNews($("unsafe")));
+  $("news-close").addEventListener("click", closeNews); $("news").addEventListener("close", () => { closePeek(false); stopPlaying($("news")); });
+  for (const box of ["band-say", "under-say"]) $(box).addEventListener("click", (e) => { if (!e.target.closest("a, button, summary")) $(box).classList.toggle("is-open"); });   // cut short, a tap shows all of it
   $("card-close").addEventListener("click", closeCard); $("card").addEventListener("close", cardClosed);
   // Escape leaves a build that fills the window first: closing the panel would end the game.
-  $("card").addEventListener("cancel", (e) => { const full = $("card-body").querySelector(".play-frame.full .play-bar button"); if (full) { e.preventDefault(); full.click(); } });
   let pressed = null;   // a press that began inside and ended outside (a row dragged, text selected) doesn't close it
-  $("card").addEventListener("pointerdown", (e) => { pressed = e.target; }); $("card").addEventListener("click", (e) => { if (e.target === $("card") && pressed === e.target) closeCard(); });
+  for (const panel of [$("card"), $("news")]) {
+    panel.addEventListener("cancel", (e) => { const full = panel.querySelector(".play-frame.full .play-bar button"); if (full) { e.preventDefault(); full.click(); } });
+    panel.addEventListener("pointerdown", (e) => { pressed = e.target; }); panel.addEventListener("click", (e) => { if (e.target === panel && pressed === panel) panel.close(); });
+  }
   for (const id of ["feedFold", "feedLabel"]) $(id).addEventListener("click", () => setFolds({ "#feed": !folds["#feed"] }));
   $("submitBtn").addEventListener("click", submitAnswers);
   addEventListener("pagehide", flushPending);
@@ -2301,7 +2496,10 @@ async function start() {
     people.clear(); for (const d of snap.docs) { people.set(d.id, d.data()); subscribeAnswers(d.id); }
     render(); refreshNames();
   }, onSubError);
-  db.collection("receipts").onSnapshot((snap) => { receipts.clear(); for (const d of snap.docs) receipts.set(d.id, d.data()); render(); }, onSubError);
+  db.collection("receipts").onSnapshot((snap) => {
+    const waited = me && pendingSubmit(me); receipts.clear(); for (const d of snap.docs) receipts.set(d.id, d.data()); render();
+    if (boardOn && waited && !firstContent && !pendingSubmit(me)) toast("Claude has read your answers");
+  }, onSubError);
   setTimeout(() => { firstContent = false; }, 2500);
   setInterval(() => { renderFeed(); if (records(config.working).length) { refreshTick++; render(); } }, 10 * 60e3);   // a row in work goes stale by the clock
 }

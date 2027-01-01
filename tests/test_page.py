@@ -759,10 +759,8 @@ class PageTest(unittest.TestCase):
         self.assertIn("G9", opened, "never taken in: still open")
         self.assertIn("not a status the page knows", p.locator(".item:has(.ref:text-is('G9'))").first.inner_text())
 
-    def test_records_of_any_shape_never_break_the_page(self):
-        # The script had this test and the page didn't (the review, 22 December 2026): anyone the queue is shared with
-        # writes their own records directly, and an Editor writes any. Every field the page reads, given every wrong type,
-        # may lose that field but never the page: each question still shows, and a sound one can still be answered.
+    def odd_records(self):
+        """Every field the page reads, given every wrong type: (the value, the store, the odd questions' names, the settings)."""
         spec = importlib.util.spec_from_file_location("queue_script", ROOT / "skills/owner-queue/scripts/queue.py")
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
@@ -801,10 +799,17 @@ class PageTest(unittest.TestCase):
             for who in ("u_des", "u_owner"):
                 for f, ref in (("choice", "g2"), ("note", "g3"), ("at", "g4"), ("choiceLabel", "c-key")):
                     data.setdefault(f"people/{who}/answers/{ref}", {"choice": "a", "choiceLabel": "A", "note": "n", "at": iso(5), f: v})
+            yield v, data, {k for k in bad if k != "whole"}, config
+
+    def test_records_of_any_shape_never_break_the_page(self):
+        # The script had this test and the page didn't (the review, 22 December 2026): anyone the queue is shared with
+        # writes their own records directly, and an Editor writes any. Every field the page reads, given every wrong type,
+        # may lose that field but never the page: each question still shows, and a sound one can still be answered.
+        for v, data, odd, config in self.odd_records():
             with self.subTest(value=repr(v)[:40]):
                 p = self.open(data)
                 shown = set(p.evaluate("[...document.querySelectorAll('[id^=\"item-\"]')].map((n) => n.id.slice(5))"))
-                self.assertEqual({k for k in bad if k != "whole"} - shown, set(), "a question that doesn't show")
+                self.assertEqual(odd - shown, set(), "a question that doesn't show")
                 p.evaluate("""async ([fields, v, sound]) => {
                   const drawn = () => new Promise((r) => setTimeout(() => requestAnimationFrame(r)));
                   for (const f of fields) { window.__mock.set('config/page', {...sound, [f]: v}); await drawn(); }
@@ -815,6 +820,21 @@ class PageTest(unittest.TestCase):
                 self.assertEqual((self.store("people/u_owner/answers/g1") or {}).get("choice"), "b")
                 self.assertIsNone(p.evaluate("window.__pwned || null"))
                 self.assertEqual(self.errors, [])
+                self.ctx.close()
+        self.ctx = None
+
+    def test_records_of_any_shape_never_break_the_board(self):
+        for v, data, odd, config in self.odd_records():
+            with self.subTest(value=repr(v)[:40]):
+                p = self.board(data); p.evaluate("doneAll = true; render()")
+                self.assertEqual(odd - set(p.evaluate("[...document.querySelectorAll('#board .tile')].map((n) => n.dataset.id)")), set(), "a question without a card")
+                p.evaluate("""async ([fields, v, sound]) => {
+                  const drawn = () => new Promise((r) => setTimeout(() => requestAnimationFrame(r)));
+                  for (const f of fields) { window.__mock.set('config/page', {...sound, [f]: v}); await drawn(); }
+                  window.__mock.set('config/page', sound); await drawn();
+                  for (const id of tiles.keys()) openCard(id);
+                  await drawn(); closeCard(); await drawn(); openNews(); await drawn(); closeNews(); }""", [config, v, data["config/page"]])
+                self.assertIsNone(p.evaluate("window.__pwned || null")); self.assertEqual(self.errors, [])
                 self.ctx.close()
         self.ctx = None
 
@@ -845,6 +865,7 @@ class PageTest(unittest.TestCase):
         self.assertIn("2026-10-18T02:52Z", p.locator("#item-g1 .context code").inner_text(), "code is left as written")
         self.assertIn("9:52", self.text("#item-g1 .pick"))
         self.assertIn("Waiting since Oct 18, 09:52 AM", self.text("#item-g1 .priority"), "six decimals, as Python writes them")
+        p.click("#viewBtn"); self.settle(); self.assertIn("Waiting since Oct 18, 09:52 AM", self.tile("G1").inner_text())
         self.assertEqual(self.errors, [])
 
     def test_input_on_the_owners_question_shows_as_read(self):
@@ -1557,11 +1578,15 @@ class PageTest(unittest.TestCase):
         p.click("#viewBtn"); self.settle()
         want = {"you": ["G2", "G1", "G5", "G3"], "ready": ["G10"], "claude": ["G9", "G4"], "later": ["G6"], "done": ["G7"]}
         self.assertEqual({k: self.lane(k) for k in want}, want)
+        self.assertEqual(self.text("#band-needs").strip(), "3 decisions and one step only you can take wait for you.")
         self.assertEqual(p.locator("[data-lane=you] .sub, [data-lane=claude] .sub").all_inner_texts(), ["Can wait", "Waiting for someone else"])
         self.assertIn("The next build.", self.tile("G2").inner_text())
-        self.assertIn("G10 option B “Soon.”", self.tile("G10").inner_text())
+        self.assertIn("G10 option B\n\n“Soon.”\n\nNot sent yet", self.tile("G10").inner_text())
+        self.assertIn("You said: G9 option A\n\nSent. Claude hasn’t read it yet.", self.tile("G9").inner_text())
+        p.evaluate("window.__mock.set('receipts/u_owner', {readAt: new Date().toISOString()})"); self.settle()
+        self.assertIn("Claude has read it and is on it.", self.tile("G9").inner_text())
         self.assertFalse(p.locator("#section-urgent").is_visible() or p.locator("#done-section").is_visible())
-        self.assertEqual(self.text("#submitBtn"), "Submit 1 new answer", "one card under Ready to send, one answer on the button")
+        self.assertEqual(self.text("#submitBtn"), "Submit 1 answer", "one card under Ready to send, one answer on the button")
         p.reload(); self.view = p.main_frame; self.settle()
         self.assertEqual(self.lane("ready"), ["G10"], "kept in this browser")
         p.click("#viewBtn"); self.settle()
@@ -1579,8 +1604,10 @@ class PageTest(unittest.TestCase):
         self.press("Take back the answer to G2"); self.settle()
         self.assertEqual(p.evaluate("[...seen]"), ["you"], "straight back, not by way of Claude's move")
         self.assertIsNone(self.store("people/u_owner/answers/g2")); self.assertIn("G2", self.lane("you"))
-        self.press("Undo taking back the answer to G2"); self.settle()
+        self.assertIn("G2 is back in Your move", self.text("#toast")); self.press("Undo"); self.settle()
         back = self.store("people/u_owner/answers/g2"); self.assertEqual((back["choice"], back["note"]), ("b", "As in the plan."), "its note too")
+        self.press("Take back the answer to G2"); self.settle(); self.press("Pick “G2 option A” for G2"); self.settle()
+        back = self.store("people/u_owner/answers/g2"); self.assertEqual((back["choice"], back["note"]), ("a", "As in the plan."), "a note isn't lost with the pick")
         self.submit()
         self.assertEqual((self.lane("ready"), self.lane("claude")), ([], ["G1", "G2", "G4"]))
         self.assertEqual(p.locator("[data-lane=claude] .tile button:not(.tile-open)").count(), 0, "sent, it isn't taken back from here")
@@ -1594,14 +1621,14 @@ class PageTest(unittest.TestCase):
         drop("G1", "ready"); self.assertEqual(self.store("people/u_owner/answers/g1")["choice"], "a")
         drop("G1", "done"); self.assertEqual(self.lane("ready"), ["G1"], "only these two columns take a card")
         drop("G1", "you"); self.assertIsNone(self.store("people/u_owner/answers/g1"))
-        self.assertEqual(self.tile("G5").get_attribute("draggable"), "false", "a step has no answer to recommend")
+        drop("G5", "ready"); self.assertEqual(self.store("people/u_owner/answers/g5")["choice"], "done", "a step dropped there is done")
         self.assertEqual(self.tile("G4").locator("button:not(.tile-open)").count(), 0, "nor has one somebody else decides")
 
     def test_the_whole_question_opens_in_a_panel(self):
         data = seed(); data["items/g2"]["context"] = "<p>See G7.</p>"; data["items/g1"]["details"] = "<p>How it was measured.</p>"
         p = self.board(data); p.evaluate("setFolds({ g1: true })")
         card = self.open_tile("G1")
-        for want in ("What should G1 be?", "Heights run from", "Slower.", "MORE DETAIL"):
+        for want in ("What should G1 be?", "Heights run from", "Slower.", "More detail"):
             self.assertIn(want, card.inner_text(), "folded in the list, whole here")
         card.locator("textarea").fill("Typed here"); p.keyboard.press("Escape"); self.settle()
         self.assertFalse(card.is_visible()); self.assertEqual(self.store("people/u_owner/answers/g1")["note"], "Typed here", "closing saves it")
@@ -1612,9 +1639,11 @@ class PageTest(unittest.TestCase):
         self.assertEqual(p.locator("#card .item").count(), 1); self.assertEqual(p.locator("#item-g2").count(), 1, "the one before is back in the list")
         p.mouse.click(20, 400); self.settle(); self.assertFalse(card.is_visible(), "a click beside it closes it")
         self.open_tile("G2"); p.click("#card-foot button"); self.settle()
-        self.assertEqual(card.locator(".item .ref").first.inner_text(), "G3", "Skip goes down the column")
+        self.assertEqual(card.locator("#card-tags").inner_text().split(), ["G3", "Your", "move"], "Skip goes down the column")
         card.locator(".opt").first.click(); self.settle()
-        self.assertEqual(self.text("#card-foot span"), "Ready to send."); self.assertIn("Next: Plug in the phone", self.text("#card-foot"))
+        self.assertIn("Ready to send", self.text("#card-tags")); self.assertEqual(p.locator("#card-foot button").all_inner_texts(), ["Take it back", "Next: Plug in the phone"])
+        self.press("Take it back"); self.settle(); self.assertIn("Your move", self.text("#card-tags")); self.press("Undo"); self.settle()
+        self.assertEqual(self.store("people/u_owner/answers/g3")["choice"], "a", "Undo works over the open panel")
         p.evaluate("db.doc('items/g3').delete()"); self.settle()
         self.assertFalse(card.is_visible(), "a question that's gone closes")
 
@@ -1660,7 +1689,7 @@ class PageTest(unittest.TestCase):
         self.assertEqual(seen(), ["you"]); self.assertEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
         p.locator(".tabs button", has_text="Scheduled").tap(); p.wait_for_function("document.querySelector('.tabs [aria-current=true]').textContent.startsWith('Scheduled')"); self.still(); p.wait_for_timeout(400)
         self.assertEqual(seen(), ["later"])
-        self.assertLess(p.locator("#board").bounding_box()["height"], 200, "as tall as the column it shows")
+        self.assertEqual(p.evaluate("document.documentElement.scrollHeight - innerHeight"), 0, "the columns scroll, not the page")
         p.locator(".tabs button", has_text="Done").tap(); p.wait_for_timeout(700)
         self.assertEqual(len(self.lane("done")), 8); self.press("Show all 15"); self.settle(); self.assertEqual(len(self.lane("done")), 15)
         for b in p.locator("[data-lane=you] .tile-act button, .tabs button").all():
@@ -1676,6 +1705,67 @@ class PageTest(unittest.TestCase):
         self.assertEqual((self.lane("done"), self.lane("you")), (["G20"], []), "also one further down than Done shows")
         self.assertIn("No card here matches.", self.text("[data-lane=you]")); self.assertTrue(p.evaluate("document.activeElement.id === 'boardFind'"))
         p.fill("#boardFind", "g5"); self.settle(); self.assertEqual(self.lane("you"), ["G5"])
+
+    def test_the_board_fills_the_window_and_columns_scroll(self):
+        # 2.41.0 kept the list's header above the board, which began halfway down the screen: the owner didn't like it.
+        data = seed(); data["config/page"]["lede"] = "<b>1 January:</b> All is well, see G7."
+        for n in range(20, 40): data[f"items/g{n}"] = decision(f"G{n}", n, iso(60))
+        ids = "[...document.querySelectorAll('.masthead [id], .bar [id], .wrap > [id]')].map((n) => n.id)"
+        p = self.open(data, width=1360, height=820); before = p.evaluate(ids); p.click("#viewBtn"); self.settle(); box = lambda sel: p.locator(sel).first.bounding_box()
+        self.assertEqual((box("#band")["y"], box("#band")["width"]), (0, 1360)); self.assertLess(box("#board")["y"], 190); self.assertAlmostEqual(box("[data-lane=you]")["y"] + box("[data-lane=you]")["height"], 804, delta=1)
+        self.assertEqual(p.evaluate("[document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth]"), [0, 0])
+        for sel in ("#title", "#lede", "#submitBtn", "#newsBtn", "#boardFind"): self.assertTrue(p.evaluate("(s) => document.getElementById('band').contains(document.querySelector(s))", sel), sel)
+        self.assertIn("All is well, see G7.", self.text("#band")); self.assertEqual(p.locator("#band a.qref").inner_text(), "G7")
+        p.evaluate("document.querySelector('[data-lane=you] .tiles').scrollTop = 600"); self.press("Pick “G25 option A” for G25"); self.settle()
+        self.assertGreater(p.evaluate("document.querySelector('[data-lane=you] .tiles').scrollTop"), 400, "a pick doesn't send the column to its top")
+        p.wait_for_function("!document.querySelector('.is-flying, .is-away')")
+        p.click("#viewBtn"); self.settle()
+        self.assertEqual(p.evaluate(ids), before, "everything is back in its place in the list")
+        self.assertFalse(p.locator("#band").is_visible() or p.locator("#newsBtn").is_visible()); self.assertTrue(p.locator("#feed-section").is_visible())
+
+    def test_anything_else_stands_in_ready_to_send(self):
+        p = self.board(width=1360); self.assertTrue(p.locator("#submitBtn").is_disabled(), "nothing to send")
+        box = p.locator("[data-lane=ready] #note-anything-else"); box.click(); p.keyboard.type("A wish")
+        self.assertEqual((self.text("#submitBtn"), p.locator("#submitBtn").is_disabled()), ("Submit your note", False), "with the first letters: a press on a button still off is lost")
+        self.press("Pick “G1 option A” for G1"); self.settle(); self.assertEqual(self.text("#submitBtn"), "Submit 1 answer and a note")
+        self.submit(); self.assertEqual(self.store("people/u_owner/answers/anything-else")["note"], "A wish"); self.assertIn("Sent to Claude", self.text("#toast"))
+        self.assertEqual(self.text("#submitBtn"), "Submit again", "Claude hasn't read it yet")
+        p.wait_for_timeout(2600)      # the page's first content is never news
+        p.evaluate("window.__mock.set('receipts/u_owner', {readAt: new Date().toISOString()})"); self.settle()
+        self.assertIn("Claude has read your answers", self.text("#toast"))
+
+    def test_the_news_panel_on_the_board(self):
+        data = seed(); data["config/page"].update(panels=[{"id": "b", "title": "Builds", "html": '<p><button data-play="game/build.html">Play it</button></p>'}], unsafe={"unattendedWake": True, "collaboratorWake": False})
+        data["feed/f3"]["html"] = "Newest, about G1."
+        p = self.board(data); news = p.locator("#news")
+        self.assertEqual(self.text("#newsBtn"), "News 2"); p.click("#newsBtn"); self.settle()
+        for want in ("Newest, about G1.", "New build in Try the game", "Builds", "the owner's submits start Claude with nobody watching"): self.assertIn(want, news.inner_text())
+        self.assertEqual(p.locator("#news-foot button").all_inner_texts(), ["Ping me on updates", "Copy all answers"])
+        news.locator("a.qref", has_text="G1").click(); self.settle(); self.assertTrue(p.locator("#card #item-g1").is_visible(), "a link opens its question over the news")
+        p.keyboard.press("Escape"); self.settle(); self.assertTrue(news.is_visible()); self.assertFalse(p.locator("#card").is_visible())
+        p.click("#news-close"); self.settle(); self.assertEqual(self.text("#newsBtn"), "News", "read")
+        p.evaluate("window.__mock.set('feed/f9', {at: new Date().toISOString(), html: 'Later.'})"); self.settle(); self.assertEqual(self.text("#newsBtn"), "News 1")
+        p.reload(); self.view = p.main_frame; self.settle(); self.assertEqual(self.text("#newsBtn"), "News 1", "kept in this browser")
+        self.press("Builds"); news.locator("text=Play it").click(); self.assertEqual(p.locator("#news .play-frame").count(), 1)
+        p.click("#news-close"); self.settle(); self.assertEqual(p.locator(".play-frame").count(), 0, "nothing plays unseen")
+        self.assertIn("Unattended wake is on.", self.text("#under")); self.press("Unattended wake is on."); self.assertTrue(p.locator("#news #unsafe").is_visible())
+
+    def test_a_step_is_marked_done_in_its_panel(self):
+        data = seed(); data["items/g8"] = {**data["items/g5"], "ref": "G8", "title": "Look at the sky", "ask": "Is it blue?"}; del data["items/g8"]["choices"]
+        p = self.board(data); card = self.open_tile("G5")
+        self.assertIn("Run the check", card.inner_text()); self.assertFalse(card.locator(".opts").is_visible(), "one button says it")
+        self.press("I’ve done it"); self.settle(); self.assertEqual(self.store("people/u_owner/answers/g5")["choice"], "done"); p.click("#card-close"); self.settle()
+        self.open_tile("G8"); self.press("I’ve done it"); self.settle(); self.assertEqual(self.store("people/u_owner/answers/g8")["note"], "Done.")
+        self.assertEqual(card.locator("textarea").input_value(), "Done."); p.click("#card-close"); self.settle(); self.assertEqual(self.lane("ready"), ["G5", "G8"])
+
+    def test_the_panels_headline(self):
+        data = seed(); data["items/g1"]["context"] = "<p><b>In short:</b> yes.</p><p>More.</p>"; data["items/g2"]["ask"] = "A long one. " * 30
+        data["items/g3"].update(blocking="The release", priorityReason="It's ready.")
+        p = self.board(data); card = self.open_tile("G1")
+        self.assertEqual(card.locator(".in-short").inner_text(), "In short: yes."); self.assertEqual(p.evaluate("getComputedStyle(document.querySelector('#card .ask')).fontSize"), "25px"); self.assertFalse(card.locator(".item-head").is_visible())
+        p.click("#card-close"); self.settle(); card = self.open_tile("G2")
+        self.assertTrue(card.locator("h3").is_visible()); self.assertEqual(p.evaluate("getComputedStyle(document.querySelector('#card .ask')).fontSize"), "16px", "one that runs on isn't a headline")
+        p.click("#card-close"); self.settle(); self.assertEqual(self.open_tile("G3").locator(".priority").inner_text(), "The release. It's ready.")
 
     def test_the_board_in_a_frame_as_tall_as_the_page(self):
         data = seed()
