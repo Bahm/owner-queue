@@ -9,6 +9,7 @@
   --bg: #f6f7f4; --surface: #ffffff; --ink: #1d2320; --muted: #5d6762; --line: #d9ddd7;
   --accent: #2f6b4f; --accent-ink: #ffffff; --accent-soft: #e3efe8;
   --rec: #8a5a12; --rec-soft: #f6ecd9; --rec-line: #d4a32c; --warn: #a1470b; --warn-soft: #f7e8da; --quiet: #5f6b65;
+  --b-top: #1f4a37; --b-on: #f3f8f4; --b-on2: #c3d8cb; --b-sun: #f0c04a; --b-sun-ink: #2a1f05; --b-warn: #ffc592;   /* the green header, in both views */
   --green: var(--accent); --green-soft: var(--accent-soft);  /* resolved here: a card that turns --accent yellow keeps green for pros */
   --font-body: "Public Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
@@ -16,14 +17,14 @@
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
   --bg: #141816; --surface: #1b201d; --ink: #e4e9e5; --muted: #9aa59f; --line: #2e3631;
   --accent: #7cc39c; --accent-ink: #0b1912; --accent-soft: #1f3128;
-  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #8f9b95; color-scheme: dark } }
+  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #8f9b95; --b-top: #1b3a2c; color-scheme: dark } }
 :root[data-theme="dark"] {
   --bg: #141816; --surface: #1b201d; --ink: #e4e9e5; --muted: #9aa59f; --line: #2e3631;
   --accent: #7cc39c; --accent-ink: #0b1912; --accent-soft: #1f3128;
-  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #8f9b95; color-scheme: dark }
+  --rec: #e3b768; --rec-soft: #33291a; --rec-line: #e3b768; --warn: #ee9f5e; --warn-soft: #382416; --quiet: #8f9b95; --b-top: #1b3a2c; color-scheme: dark }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }   /* a class's display never shows what the page hid */
-body { background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-body); }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 var(--font-body); }
 .wrap { max-width: 54rem; margin: 0 auto; padding-inline: 16px; padding-block: 24px 72px; display: grid; gap: 1.6rem; }
 .wrap > * { min-width: 0; }
 .queue { display: grid; gap: 1.6rem; min-width: 0; }
@@ -36,7 +37,20 @@ h2 { font-size: 1.15rem; margin: 0; text-wrap: balance; }
 h3 { font-size: 1.02rem; line-height: 1.3; margin: 0; text-wrap: balance; }
 p { margin: 0; }
 
-.masthead { display: grid; gap: .5rem; }
+/* The list's header and bar, redone 1 January 2027 ("Looks bad", the owner, of a phone's screen): on a phone they took 540
+   of 686 pixels, and the sticky part alone 290 of 800. The header is the board's green one; only the count, whether it's
+   saved and Submit stick; the eyebrow and Ping are at the page's end. */
+.masthead { display: grid; gap: .45rem; background: var(--b-top); color: var(--b-on); margin-top: -24px; padding-block: max(16px, env(safe-area-inset-top, 0px)) 16px; box-shadow: 0 0 0 100vmax var(--b-top); clip-path: inset(0 -100vmax); }
+.masthead h1 { font-size: clamp(1.6rem, 5vw, 1.9rem); font-weight: 800; }
+.masthead :focus-visible { outline-color: var(--b-sun); } .masthead a { color: var(--b-on); }
+.tally-row { display: flex; gap: .4rem 1rem; align-items: center; justify-content: space-between; }
+.masthead #viewBtn { flex: none; min-height: 40px; background: #ffffff14; border-color: #ffffff3d; color: var(--b-on); }
+.masthead :is(.tally span, .lede) { color: var(--b-on2); }
+.masthead .unsafe { background: none; border: 0; padding: 0; color: var(--b-warn); font-size: .84rem; } .masthead .delegated { color: var(--b-on2); border-color: #ffffff3d; }
+.after { display: flex; flex-wrap: wrap; gap: .2rem 1rem; align-items: baseline; margin-top: -1rem; } .after .submit-line { flex: 1 1 16rem; } .after .folds { margin-left: auto; }
+.after:not(:has(> :not([hidden], :empty))) { display: none; }
+@media (max-width: 700px) { .after .unsent { display: none; } }   /* Submit's own text says it */
+.tail { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; } .tail .eyebrow { flex-basis: 100%; margin-top: .3rem; }
 .eyebrow { font-family: var(--font-mono); font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .tally { display: flex; flex-wrap: wrap; gap: .3rem .9rem; align-items: baseline; }
 .tally strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
@@ -45,15 +59,15 @@ p { margin: 0; }
 .lede p + p { margin-top: .35rem; }
 .unsafe { background: var(--warn-soft); color: var(--warn); border-left: 4px solid var(--warn); border-radius: 6px; padding: .45rem .7rem; font-size: .88rem; }
 .delegated { font-size: .86rem; color: var(--muted); border-left: 3px solid var(--line); padding-left: .6rem; }
-.status { font-family: var(--font-mono); font-size: .78rem; color: var(--muted); min-height: 1.2em; }
+.status { font-size: .8rem; color: var(--muted); }
 .status.is-error { color: var(--warn); }
 
-.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); padding-block: .55rem; display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; }
-.progress { flex: 1 1 200px; min-width: 0; }
+.bar { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--bg); border-bottom: 1px solid var(--line); margin-top: -1.6rem; padding-block: .55rem; display: flex; gap: .9rem; align-items: center; } .bar #submitBtn { flex: none; min-height: 40px; max-width: 60%; }
+.progress { flex: 1 1 0; min-width: 0; }
 .track { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
 .fill { height: 100%; width: 0; background: var(--accent); transition: width .3s; }
 .plabel { font-size: .8rem; color: var(--muted); margin-top: .2rem; font-variant-numeric: tabular-nums; }
-.submit-line { flex-basis: 100%; font-size: .84rem; color: var(--muted); display: grid; gap: .15rem; }
+.submit-line { font-size: .84rem; color: var(--muted); display: grid; gap: .15rem; }
 .submit-line:empty { display: none; }
 
 button { font: inherit; font-size: .88rem; cursor: pointer; border-radius: 6px; padding: .38rem .75rem; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
@@ -232,7 +246,7 @@ button.fold[aria-expanded="false"]::before { transform: rotate(-90deg); }
 .section-head h2 button.fold { margin-right: .15rem; vertical-align: .05rem; }
 .section-head h2 .fold-label { cursor: pointer; }
 #feed-section.is-collapsed .blurb, #feed-section.is-collapsed .feed { display: none; }
-.prow { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .1rem .8rem; margin-top: .2rem; }
+.prow { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 .8rem; margin-top: .2rem; }
 .prow .plabel { margin-top: 0; }
 .folds { display: flex; gap: .8rem; }
 .folds button.link { font-size: .8rem; }
@@ -242,7 +256,6 @@ details.done .item { background: var(--bg); }
 .placeholder { border: 1px dashed var(--line); border-radius: 8px; padding: 1.3rem 1.1rem; color: var(--muted); display: grid; gap: .3rem; }
 .placeholder strong { color: var(--ink); }
 .footer { font-size: .84rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: .8rem; display: grid; gap: .35rem; }
-#copyOut { width: 100%; min-height: 12rem; font-family: var(--font-mono); font-size: .8rem; }
 /* Anything else stays at the bottom of the screen while the questions above it scroll.
    Stuck, it shows only its box; at its own place, all of it. Too short a screen for both bars: it doesn't stick. */
 html { scroll-padding-bottom: var(--free-h, 0px); }
@@ -253,25 +266,24 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
 #free-section.is-stuck .item { padding: .5rem .6rem; }
 #free-section.is-stuck textarea { max-height: min(30vh, 12rem); }
 /* On a short screen the two sticky bars left too little for the questions: on a 640-pixel phone they took 250 to 365
-   pixels (the review, 22 December 2026). There Anything else stays at the end of the page, and the count in words
-   goes, the bar showing it already. */
-@media (max-height: 46rem) { #free-section { position: static; } .plabel { display: none; } }
+   pixels (the review, 22 December 2026). There Anything else stays at the end of the page. */
+@media (max-height: 46rem) { #free-section { position: static; } }
 /* The board (O39, 1 January 2027): the same questions as small cards in columns by where they stand. It looks as the
    prototype the owner chose: a green band with the status line, Find, News and Submit, and under it columns that fill the
    window and scroll one by one. 2.41.0 kept the list's header above it and the owner didn't like it. The list's own nodes
    (title, status line, Submit, Anything else, For information) move in while the board shows: see lend(). */
 .band, .under, .news-panel { display: none; }
 body.is-board {
-  --b-lane: #e9ede7; --b-top: #1f4a37; --b-on: #f3f8f4; --b-on2: #c3d8cb; --b-sun: #f0c04a; --b-sun-ink: #2a1f05; --b-sun-soft: #f8edcf; --b-sun-text: #7a4e0c; --b-warn-ink: #ffffff;
+  --b-lane: #e9ede7; --b-sun-soft: #f8edcf; --b-sun-text: #7a4e0c; --b-warn-ink: #ffffff;
   --muted: #56605b; --line: #d3d9d1; margin: 0; font-size: 16px; line-height: 1.5; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body.is-board {
-  --b-lane: #1a1f1c; --b-top: #1b3a2c; --b-sun-soft: #3a2f17; --b-sun-text: #ecc677; --b-warn-ink: #241305; --surface: #232a26; --muted: #a3aea8; --line: #333c37; --accent-soft: #1f3a2c } }
+  --b-lane: #1a1f1c; --b-sun-soft: #3a2f17; --b-sun-text: #ecc677; --b-warn-ink: #241305; --surface: #232a26; --muted: #a3aea8; --line: #333c37; --accent-soft: #1f3a2c } }
 :root[data-theme="dark"] body.is-board {
-  --b-lane: #1a1f1c; --b-top: #1b3a2c; --b-sun-soft: #3a2f17; --b-sun-text: #ecc677; --b-warn-ink: #241305; --surface: #232a26; --muted: #a3aea8; --line: #333c37; --accent-soft: #1f3a2c }
+  --b-lane: #1a1f1c; --b-sun-soft: #3a2f17; --b-sun-text: #ecc677; --b-warn-ink: #241305; --surface: #232a26; --muted: #a3aea8; --line: #333c37; --accent-soft: #1f3a2c }
 html:has(body.is-board), body.is-board { height: 100%; }
 /* On a very low window the page scrolls instead: band and tabs would leave the cards nothing. --b-h: see fitBoard(). */
 .wrap.is-board { max-width: none; height: var(--b-h, 100%); min-height: 30rem; padding: 0; display: flex; flex-direction: column; gap: 0; }
-.is-board > :is(.masthead, .bar, #done-section, #feed-section, #free-section, #footer, #copyOut), .panel-index { display: none; }
+.is-board > :is(.masthead, .bar, .after, .tail, #done-section, #feed-section, #free-section, #footer), .panel-index { display: none; }
 .is-board .queue { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0; } .is-board .queue > .section:not(#section-board) { display: none; }
 .is-board .placeholder { margin: 1rem max(20px, 2vw); }
 .is-board :is(.band, .under, .lane, .tabs, .card-top, .card-foot, .toast) button { font-size: 1rem; min-height: 44px; padding: 8px 16px; border-radius: 8px; }
@@ -381,22 +393,18 @@ html:has(body.is-board), body.is-board { height: 100%; }
   <div class="under" id="under"><div class="under-say" id="under-say"><button type="button" class="plain" id="warnBtn" hidden></button></div><div class="under-links" id="under-links"><button type="button" class="plain" id="moreBtn" hidden>More</button></div></div>
 
   <header class="masthead">
-    <p class="eyebrow" id="eyebrow" hidden></p>
     <h1 id="title">__QUEUE_TITLE__</h1>
-    <p class="tally" id="tally"><strong>Needs you: …</strong><span>Loading the queue.</span></p>
+    <div class="tally-row"><p class="tally" id="tally"><strong>Needs you: …</strong><span>Loading the queue.</span></p><button type="button" id="viewBtn">Board view</button></div>
     <div class="lede" id="lede"><p>Everything in this workstream that needs you is here: decisions, steps only you can take, and results to review, most important first. Pick an answer and add a note if it needs one. Your answers save as you go.</p></div>
     <p class="unsafe" id="unsafe" hidden></p>
     <p class="delegated" id="delegated" hidden></p>
-    <p class="status" id="status" role="status"></p>
   </header>
 
   <div class="bar" id="bar">
-    <div class="progress"><div class="track"><div class="fill" id="fill"></div></div><div class="prow"><div class="plabel" id="plabel">0 of 0 answered</div><span class="folds"><button type="button" class="link" id="expandAll">Expand all</button><button type="button" class="link" id="collapseAll">Collapse all</button><button type="button" class="link" id="viewBtn">Board view</button></span></div></div>
+    <div class="progress"><div class="track" id="track"><div class="fill" id="fill"></div></div><div class="prow" id="prow"><div class="plabel" id="plabel">0 of 0 answered</div><p class="status" id="status" role="status"></p></div></div>
     <button type="button" class="primary" id="submitBtn" disabled>Submit answers</button>
-    <button type="button" class="toggle" id="pingBtn" aria-pressed="false">Ping me on updates</button>
-    <button type="button" id="copyBtn">Copy all answers</button>
-    <div class="submit-line" id="submitLine" aria-live="polite"></div>
   </div>
+  <div class="after" id="after"><div class="submit-line" id="submitLine" aria-live="polite"></div><span class="folds" id="folds"><button type="button" class="link" id="expandAll">Expand all</button><button type="button" class="link" id="collapseAll">Collapse all</button></span></div>
 
   <main id="queue" class="queue">
     <div class="placeholder" id="placeholder"><strong>Loading the queue</strong><span>Questions come from this page's data store, most important first.</span></div>
@@ -425,7 +433,7 @@ html:has(body.is-board), body.is-board { height: 100%; }
   <footer class="footer" id="footer">
     <p>Each question's Source line names the file or report with the full evidence. Where a file and this queue differ, the queue is newer.</p>
   </footer>
-  <textarea id="copyOut" hidden readonly aria-label="All answers as text"></textarea>
+  <div class="tail" id="tail"><button type="button" class="toggle" id="pingBtn" aria-pressed="false">Ping me on updates</button><p class="eyebrow" id="eyebrow" hidden></p></div>
   <div class="toast" id="toast" role="status"></div>
 </div>
 
@@ -479,7 +487,7 @@ function place(list, nodes) {
 function nowIso() { return new Date().toISOString(); }
 function setStatus(text, error) {
   const s = $("status"); s.textContent = text || ""; s.classList.toggle("is-error", Boolean(error));
-  s.classList.toggle("is-quiet", !error && (/^(Sav|Updated at|Submitted\.|Copied)/.test(text || "") || text === config.savedText));   // the board shows these by itself
+  s.classList.toggle("is-quiet", !error && (/^(Sav|Updated at|Submitted\.)/.test(text || "") || text === config.savedText));   // the board shows these by itself
 }
 const fmt = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 // Date.parse is only sure of three decimals; Python's isoformat() writes six.
@@ -983,8 +991,8 @@ function queueWrite(fn) { return fn().catch(async (error) => { if (error && erro
 function handleWriteError(error) {
   const code = error && error.code;
   if (["invalid_argument", "not_granted", "capability_disabled", "capability_removed", "revoked"].includes(code)) {
-    readOnly = true; setStatus("This view can't save answers. Open the queue on claude.ai, signed in with an account it's shared with for editing. Copy all answers still works.", true);
-  } else if (code === "quota_exceeded") setStatus("The page's data store is full, so that wasn't saved. Copy all answers still works.", true);
+    readOnly = true; setStatus("This view can't save answers. Open the queue on claude.ai, signed in with an account it's shared with for editing.", true);
+  } else if (code === "quota_exceeded") setStatus("The page's data store is full, so that wasn't saved. Tell your Claude session.", true);
   else if (code === "resource_exhausted") setStatus("Too many saves at once. Wait a few seconds and try again.", true);
   else setStatus("That wasn't saved. It's kept in this browser; try again.", true);
   render();
@@ -1031,7 +1039,7 @@ async function saveNow(id, body, fromDraft) {
 const retries = new Map();   // itemId -> failed saves in a row
 function notSaved(id) {
   const box = $("saved-" + id);
-  if (box) { box.textContent = readOnly ? "Not saved: this view can't save answers. Copy all answers still has it." : "Not saved yet. It's kept in this browser and tried again shortly."; box.classList.add("is-error"); }
+  if (box) { box.textContent = readOnly ? "Not saved: this view can't save answers. Copy your note before you leave." : "Not saved yet. It's kept in this browser and tried again shortly."; box.classList.add("is-error"); }
   if (readOnly) return;
   const n = (retries.get(id) || 0) + 1; retries.set(id, n);
   setTimeout(() => { const d = drafts.get(id); if (d && !inflight.has(id) && !pending.has(id)) saveMine(id, d); }, Math.min(60000, 2000 * 2 ** (n - 1)));
@@ -1741,6 +1749,7 @@ function renderNow() {
   $("done-section").hidden = !doneList.length;
   for (const [id, v] of views) if (!items.has(id)) { v.root.remove(); views.delete(id); }
   sectionViews.get("open").title.textContent = person.length || urgent.length ? "Other open questions" : "Open questions";
+  sectionViews.get("open").root.querySelector(":scope > .blurb").hidden = !open.length;
   if (!open.length) sectionViews.get("open").list.replaceChildren(el("p", "blurb", "Nothing is open right now. New questions appear here as they're added."));
   renderPanels(); renderFeed(); if (boardOn) lendAll(); renderCard(); if (boardOn) renderBoard(all, doneList);
   renderFree(); paintNews(); paintFeedFold(); renderTally(open); renderSubmit(); renderBulk(open);
@@ -1780,8 +1789,8 @@ function lendAll() {
   lend($("lede"), $("band-say")); lend($("submitBtn"), $("band-acts"));
   lend($("status"), say, $("warnBtn")); lend($("submitLine"), say); lend($("viewBtn"), links);
   lend($("feed-section"), news); if (sectionViews.size) lend(sectionViews.get("panels").root, news);
-  for (const id of ["unsafe", "delegated", "footer", "eyebrow", "copyOut"]) lend($(id), news);
-  lend($("pingBtn"), foot); lend($("copyBtn"), readOnly ? links : foot); $("copyBtn").className = readOnly ? "plain" : "";      // where nothing can be saved, copying is the way out
+  for (const id of ["unsafe", "delegated", "footer", "eyebrow"]) lend($(id), news);
+  lend($("pingBtn"), foot);
   if (lanes.size) lend($("free-section"), lanes.get("ready").lane);
 }
 function sendHome() { for (const [node, mark] of homes) mark.replaceWith(node); homes.clear(); }
@@ -2021,8 +2030,8 @@ function setView(on) {
 }
 function paintView() {
   for (const n of [document.body, document.querySelector(".wrap")]) n.classList.toggle("is-board", boardOn);
-  if (boardOn) lendAll(); else { sendHome(); $("toast").replaceChildren(); $("copyBtn").className = ""; }
-  $("viewBtn").textContent = boardOn ? "List view" : "Board view"; $("viewBtn").className = boardOn ? "plain" : "link";
+  if (boardOn) lendAll(); else { sendHome(); $("toast").replaceChildren(); }
+  $("viewBtn").textContent = boardOn ? "List view" : "Board view"; $("viewBtn").className = boardOn ? "plain" : "";
   $("note-anything-else").placeholder = boardOn ? "A wish, a worry, a question" : "";
   if ($("section-board")) $("section-board").hidden = !boardOn;
   fitBoard();
@@ -2043,7 +2052,7 @@ function renderTally(open) {
   const parts = [];
   if (sent) parts.push(sent + " " + (config.pendingText || "answered, waiting for Claude"));
   if (answered > sent) parts.push((answered - sent) + " answered, not yet submitted");
-  if (!needs && !answered) parts.push("nothing waits on you");
+  if (!needs && !answered && !config.lede) parts.push("nothing waits on you");      // the status line says it
   if (parts.length) t.append(el("span", "", parts.join(". ") + "."));
   const mineOpen = open.filter(([id, it]) => !isAnswered(id) && forMe(it)), steps = mineOpen.filter(([, it]) => it.group === "yours").length, asks = mineOpen.length - steps;
   const noun = mineOpen.every(([, it]) => it.group === "yours" || isDecision(it)) ? "decision" : "question";
@@ -2052,6 +2061,12 @@ function renderTally(open) {
   const answerable = open.length;
   $("fill").style.width = (answerable ? 100 * answered / answerable : 0) + "%";
   $("plabel").textContent = answered + " of " + answerable + " answered";
+  // Nothing open: no "0 of 0", and what became of the last answers takes its place.
+  for (const k of ["track", "plabel", "folds"]) $(k).hidden = !answerable;
+  if (!boardOn) {
+    const spot = answerable ? $("after") : $("prow");
+    if ($("submitLine").parentNode !== spot) spot.prepend($("submitLine"));
+  }
 }
 
 function renderBulk(open) {
@@ -2254,7 +2269,7 @@ async function submitAnswers() {
     const latest = Math.max(Date.now(), ...[...(answers.get(me) || new Map()).values()].map((a) => msOf(a.at) + 1).filter((t) => Number.isFinite(t) && t <= Date.now() + AHEAD_MS));
     const at = new Date(latest).toISOString();
     await touchPerson({ submittedAt: at });
-    setStatus("Submitted."); if (boardOn) toast("Sent to Claude");
+    setStatus("Submitted."); toast(boardOn || wakes(me) ? "Sent to Claude" : isOwner ? "Submitted. Now tell your Claude session." : "Submitted. The owner sees it.");
     if (anchor) wakeClaude(at, anchor);   // only once the submit is stored, or a woken session could find nothing
   } catch (error) { handleWriteError(error); }
   finally { submitting = false; renderSubmit(); }
@@ -2269,26 +2284,6 @@ function mirror() {
   const prev = load(key);
   const next = best ? { ready: true, at: best.at, by: best.by } : { ready: false, at: (prev && prev.at) || null };
   if (!prev || prev.ready !== next.ready || prev.at !== next.at) store(key, next);
-}
-
-// ---- Copy all answers ------------------------------------------------------
-function asText() {
-  const lines = [];
-  for (const [id, it] of sorted()) {
-    if (sectionOf(it) === "done") continue;
-    const rows = currentAnswers(it, id); const mine = me ? myAnswer(id) : null;
-    if (mine && isCurrent(it, mine) && hasContent(it, mine) && !rows.some(([uid]) => uid === me)) rows.push([me, mine]);
-    for (const [uid, a] of rows) {
-      lines.push("- " + (it.ref ? it.ref + " " : "") + (it.title || id) + " [" + labelFor(uid) + "]: " + (pickText(it, a) || "(no choice)") + (String(a.note || "").trim() ? "\n  note: " + String(a.note).trim().replace(/\n/g, "\n  ") : ""));
-    }
-  }
-  for (const [uid, map] of answers) { const a = map.get(FREE_ID); if (a && String(a.note || "").trim()) lines.push("## Anything else [" + labelFor(uid) + "]\n" + String(a.note).trim()); }
-  return lines.join("\n");
-}
-async function copyAll() {
-  const text = asText() || "(no answers yet)"; const out = $("copyOut");
-  try { await navigator.clipboard.writeText(text); out.hidden = true; setStatus("Copied all answers."); if (boardOn) toast("Copied all answers"); }
-  catch (e) { out.hidden = false; if (boardOn) openNews(); out.value = text; out.focus(); out.select(); setStatus("Select the text below and copy it."); }
 }
 
 // ---- Ping ------------------------------------------------------------------
@@ -2472,7 +2467,6 @@ async function start() {
   $("pingBtn").addEventListener("click", () => { pingOn = !pingOn; try { localStorage.setItem("oq:ping", pingOn ? "1" : "0"); } catch (e) {} if (pingOn) { unlockAudio(); setTimeout(ping, 60); } paintPing(); });
   const unlock = () => { if (pingOn) unlockAudio(); };
   document.addEventListener("pointerdown", unlock); document.addEventListener("keydown", unlock);
-  $("copyBtn").addEventListener("click", copyAll);
   $("expandAll").addEventListener("click", () => foldAll(false));
   $("collapseAll").addEventListener("click", () => foldAll(true));
   paintView(); $("viewBtn").addEventListener("click", () => setView(!boardOn));
@@ -2499,7 +2493,7 @@ async function start() {
   try { userApi = await window.claude.use("user"); } catch (e) { userApi = null; }
   try { me = userApi ? await userApi.id() : null; isOwner = userApi ? Boolean(await userApi.isOwner()) : false; } catch (e) { me = null; }
   try { downloads = await window.claude.use("downloads"); } catch (e) { downloads = null; }
-  if (!me) { readOnly = true; setStatus("This view has no identity on the queue, so it can't save answers. Copy all answers still works."); }
+  if (!me) { readOnly = true; setStatus("This view has no identity on the queue, so it can't save answers."); }
   if (me) subscribeAnswers(me);
 
   // Content only Claude writes. A ping and "Updated at" only when it really changed, not on every delivery.

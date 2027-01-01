@@ -63,7 +63,7 @@ Plain-text fields render `backticks` as code and never as HTML. Everything a per
 | Field | Effect |
 |---|---|
 | `template`, `version` | `"owner-queue"`, `2`: how attaching recognizes a 2.0 queue |
-| `workstream`, `eyebrow` | Name; the small line above the title |
+| `workstream`, `eyebrow` | Name; a small line at the page's end |
 | `lede` | HTML: the dated status line |
 | `footer` | Paragraphs replacing the footer; `[]` hides it |
 | `queueKey` | The watcher's key; set by `Q init` |
@@ -78,7 +78,7 @@ Plain-text fields render `backticks` as code and never as HTML. Everything a per
 
 ## The page, top to bottom
 
-Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "k answered, not yet submitted" before), status line, unsafe-flag warning. A sticky bar: progress with Expand all, Collapse all and Board view, Submit answers, Ping me on updates, Copy all answers, and who submitted when. Each question folds to its head and a one-line summary, For information folds as a whole, and folds are kept per viewer in their browser. Then:
+Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "k answered, not yet submitted" before), Board view, status line and unsafe-flag warning, in a green header. A sticky bar of one row: progress, whether an answer is saved, Submit answers. Under it, not sticky: who submitted when, Expand all and Collapse all. At the page's end: Ping me on updates and the `eyebrow`. With nothing open, the bar says what became of the last submit instead of "0 of 0 answered". Each question folds to its head and a one-line summary, For information folds as a whole, and folds are kept per viewer in their browser. Then:
 
 - Needs you, in person
 - The three most urgent decisions
@@ -92,7 +92,7 @@ Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "
 
 Anything else stays at the bottom of the screen while the questions above it scroll, showing only its box; at its own place it shows all of it. On a screen under 46rem tall it doesn't stick.
 
-Answers save as typed: choices at once, notes 0.8 s after the last keystroke, on leaving the box, and on leaving the page. Typing is also kept in the browser until the store confirms it, so a reload or a republish loses nothing. A second click on a chosen option takes it back. A refused save turns the page read-only, with Copy all answers as the fallback.
+Answers save as typed: choices at once, notes 0.8 s after the last keystroke, on leaving the box, and on leaving the page. Typing is also kept in the browser until the store confirms it, so a reload or a republish loses nothing. A second click on a chosen option takes it back. A refused save turns the page read-only, and says so beside the note.
 
 ### The board
 
@@ -110,7 +110,7 @@ It looks as the prototype the owner chose on 1 January 2027, and should keep doi
 
 - **A card** shows the ref, chips, title, what waits (`blocking`, else `priorityReason`) and the Recommended option with Pick; in Ready to send, the answer with Take back; in Claude's move, whether Claude has read it; in Done, the answer and the outcome. With a mouse, dragging between Your move and Ready to send does the same as the two buttons, and marks a step as done. A line at the foot of the screen says what happened, with Undo.
 - **An opened card** is the question's own card from the list, moved into a panel at the side, so everything in it works as in the list. Its `ask` is the headline (past 220 characters, the title is), and a first paragraph of `context` that starts with "In short" stands in a green box.
-- **News** holds For information, the panels, the warnings, the `eyebrow`, Ping me on updates and Copy all answers. Its number counts the entries since this browser last opened it.
+- **News** holds For information, the panels, the warnings, the `eyebrow` and Ping me on updates. Its number counts the entries since this browser last opened it.
 - **Anything else** stands at the foot of Ready to send.
 
 ## A list to put in order

@@ -1710,7 +1710,7 @@ class PageTest(unittest.TestCase):
         # 2.41.0 kept the list's header above the board, which began halfway down the screen: the owner didn't like it.
         data = seed(); data["config/page"]["lede"] = "<b>1 January:</b> All is well, see G7."
         for n in range(20, 40): data[f"items/g{n}"] = decision(f"G{n}", n, iso(60))
-        ids = "[...document.querySelectorAll('.masthead [id], .bar [id], .wrap > [id]')].map((n) => n.id)"
+        ids = "[...document.querySelectorAll('.masthead [id], .bar [id], .after [id], .tail [id], .wrap > [id]')].map((n) => n.id)"
         p = self.open(data, width=1360, height=820); before = p.evaluate(ids); p.click("#viewBtn"); self.settle(); box = lambda sel: p.locator(sel).first.bounding_box()
         self.assertEqual((box("#band")["y"], box("#band")["width"]), (0, 1360)); self.assertLess(box("#board")["y"], 190); self.assertAlmostEqual(box("[data-lane=you]")["y"] + box("[data-lane=you]")["height"], 804, delta=1)
         self.assertEqual(p.evaluate("[document.documentElement.scrollHeight - innerHeight, document.documentElement.scrollWidth - innerWidth]"), [0, 0])
@@ -1740,7 +1740,7 @@ class PageTest(unittest.TestCase):
         p = self.board(data); news = p.locator("#news")
         self.assertEqual(self.text("#newsBtn"), "News 2"); p.click("#newsBtn"); self.settle()
         for want in ("Newest, about G1.", "New build in Try the game", "Builds", "the owner's submits start Claude with nobody watching"): self.assertIn(want, news.inner_text())
-        self.assertEqual(p.locator("#news-foot button").all_inner_texts(), ["Ping me on updates", "Copy all answers"])
+        self.assertEqual(p.locator("#news-foot button").all_inner_texts(), ["Ping me on updates"])
         news.locator("a.qref", has_text="G1").click(); self.settle(); self.assertTrue(p.locator("#card #item-g1").is_visible(), "a link opens its question over the news")
         p.keyboard.press("Escape"); self.settle(); self.assertTrue(news.is_visible()); self.assertFalse(p.locator("#card").is_visible())
         p.click("#news-close"); self.settle(); self.assertEqual(self.text("#newsBtn"), "News", "read")
@@ -1772,6 +1772,29 @@ class PageTest(unittest.TestCase):
             p.evaluate("(d) => window.__mock.set('items/g1', d)", decision("G1", 1, iso(1))); self.settle()
             self.assertEqual(self.lane("you"), ["G1"]); self.assertEqual(you.locator(".sub").count(), 0, "a question takes its place")
             p.click("#viewBtn"); self.settle(); self.assertFalse(p.locator(".panel-index").is_visible()); self.assertTrue(p.locator("#eyebrow").is_visible())
+            self.ctx.close()
+        self.ctx = None
+
+    def test_the_lists_header_leaves_room_for_the_questions(self):
+        # The owner's phone, 1 January 2027: "Looks bad". The header took 540 of 686 pixels, and its sticky bar 290 of 800.
+        lede = "<b>1 January:</b> nothing waits for you. " + "The harbour is being built. " * 3
+        busy = seed(); busy["config/page"].update(eyebrow="Sailing · since October", lede=lede, unsafe={"unattendedWake": True})
+        busy["people/u_owner"] = {"submittedAt": iso(20)}; busy["people/u_owner/answers/g2"] = {"choice": "a", "choiceLabel": "x", "note": "", "at": iso(5)}
+        empty = {"config/page": busy["config/page"], "people/u_owner": {"submittedAt": iso(100)}, "receipts/u_owner": {"readAt": iso(90)}, "items/g7": seed()["items/g7"]}
+        for data, size, most in ((empty, (360, 686), 330), (busy, (360, 686), 490), (busy, (390, 800), 490), (busy, (1200, 800), 370)):
+            p = self.open(data, width=size[0], height=size[1], touch=size[0] < 700); y = lambda sel: p.locator(sel).bounding_box()
+            self.assertLess(y("#queue")["y"], most, size); self.assertLess(y("#bar")["height"], 64, size); self.assertEqual(y(".masthead")["y"], 0)
+            self.assertEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+            self.assertIn("Unattended wake is on", self.text(".masthead")); self.assertTrue(p.locator("#eyebrow").is_visible() and p.locator("#pingBtn").is_visible())
+            self.assertNotIn("Copy all", p.content(), "removed at the owner's word, 1 January 2027")
+            if data is empty:
+                self.assertEqual(self.text(".masthead").lower().count("nothing waits"), 1); self.assertIn("Claude took in your answers on", self.text("#bar")); self.assertNotIn("0 of 0", self.text("body"))
+                p.evaluate("(d) => window.__mock.set('items/g1', d)", decision("G1", 1, iso(1))); self.settle()
+                self.assertIn("0 of 1 answered", self.text("#bar")); self.assertIn("Claude took in", self.text("#after"))
+            else:
+                p.evaluate("scrollTo(0, 900)"); self.settle(); self.assertLess(y("#bar")["y"], 1); self.assertLess(y("#bar")["height"], 64)
+                p.click("#submitBtn"); self.settle(); self.assertIn("Submitted.", self.text("#bar")); self.assertIn("Sent to Claude", self.text("#toast"))
+            p.click("#viewBtn"); self.settle(); p.click("#viewBtn"); self.settle(); self.assertTrue(p.locator("#bar #submitBtn").is_visible() and p.locator("#tail #pingBtn").is_visible())
             self.ctx.close()
         self.ctx = None
 
