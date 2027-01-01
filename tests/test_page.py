@@ -190,6 +190,369 @@ class PageTest(unittest.TestCase):
         self.assertEqual(p.locator(".chip.blocking").count(), 1, "only open questions wear it")
         self.assertNotIn("Stale", p.locator("body").inner_text())
 
+    # ---- a list to put in order, and a card that always stays ----
+    def ordered(self, **extra):
+        data = seed()
+        data["items/g8"] = {"ref": "G8", "title": "Order of work", "ask": "What comes first?", "status": "open", "askedAt": iso(60),
+                            "rank": [{"key": "Sea", "title": "The sea", "lines": ["Two days."]}, {"key": "Trees", "title": "The trees"},
+                                     {"key": "Clouds", "title": "<b>Clouds</b>"}], "rankIn": 2, "standing": True, **extra}
+        return data
+
+    def lettered(self, *rows, **extra):
+        """A list of rows A, B, … with these numbers, as ("A", 90)."""
+        return self.ordered(rank=[{"key": k, "title": "Row " + k, "weight": w} for k, w in rows], **extra)
+
+    def rows(self):
+        return self.page.locator("#item-g8 .rank li").evaluate_all("(all) => all.filter((x) => !x.hidden).map((x) => x.dataset.key)")
+
+    def weights(self):
+        return self.page.locator("#item-g8 .rank .place").evaluate_all("(all) => all.map((x) => x.value)")
+
+    def stand(self):
+        return "".join(self.rows()), " ".join(self.weights())
+
+    def row(self, key):
+        return self.page.locator(f"#item-g8 .rank li[data-key='{key}']")
+
+    def weigh(self, title, text):
+        box = self.page.get_by_label("Weight of " + title, exact=True); box.click(); box.fill(text); box.press("Enter")
+
+    def press(self, name):
+        self.page.get_by_role("button", name=name, exact=True).click()
+
+    def saved_note(self, start):
+        self.page.wait_for_function("(t) => ((window.__mock.get('people/u_owner/answers/g8') || {}).note || '').startsWith(t)", arg=start)
+        return self.store("people/u_owner/answers/g8")["note"]
+
+    def submit(self):
+        before = (self.store("people/u_owner") or {}).get("submittedAt", "")
+        self.page.click("#submitBtn")
+        self.page.wait_for_function("(b) => ((window.__mock.get('people/u_owner') || {}).submittedAt || '') > b", arg=before)
+        self.settle()
+
+    def drag(self, key, to_y):
+        at = self.row(key).locator(".name").bounding_box(); p = self.page
+        p.mouse.move(at["x"] + 10, at["y"] + 8); p.mouse.down(); p.mouse.move(at["x"] + 10, to_y, steps=30); p.mouse.up()
+
+    def test_a_standing_card_waits_for_nobody(self):
+        # A list kept on the page for good counted as a question: it wore "Blocking" and kept "Needs you" above zero.
+        p = self.open()
+        before = self.text("#tally"), self.text("#plabel")
+        self.ctx.close()
+        p = self.open(self.ordered(priority=1, blocking="Left over from when it was a question."))
+        self.assertEqual((self.text("#tally"), self.text("#plabel")), before)
+        self.assertEqual(p.locator("#section-standing .item .ref").all_inner_texts(), ["G8"])
+        self.assertEqual(p.locator("#section-urgent .item .ref").all_inner_texts(), ["G1", "G2", "G3"])
+        self.assertIn("priority 1 of 5", self.text("#item-g1 .priority").lower())
+        self.assertFalse(p.locator("#item-g8 .priority").is_visible())
+        self.assertEqual(p.locator("#item-g8 .chip.blocking").count(), 0)
+        self.weigh("The trees", "50"); self.submit()
+        self.assertEqual((self.text("#tally"), self.text("#plabel")), before, "answered and submitted, it still counts as nothing")
+
+    def test_no_standing_section_without_a_standing_card(self):
+        p = self.open()
+        self.assertFalse(p.locator("#section-standing").is_visible())
+        self.assertEqual(p.locator(".rank:visible").count(), 0, "a question without `rank` shows no list")
+
+    def test_the_order_is_dragged_and_saved_in_the_note(self):
+        p = self.open(self.ordered())
+        self.assertEqual(self.rows(), ["Sea", "Trees", "|", "Clouds"])
+        self.assertIn("<b>Clouds</b>", self.text("#item-g8 .rank"), "a title is shown as text")
+        self.row("Clouds").scroll_into_view_if_needed(); self.still()
+        self.drag("Clouds", self.row("Sea").bounding_box()["y"] - 4)
+        self.assertEqual(self.rows(), ["Clouds", "Sea", "Trees", "|"])
+        self.assertEqual(self.saved_note("Order: Clouds"), "Order: Clouds = 30, Sea = 20, Trees = 10")
+        p.reload(); self.view = p.main_frame; self.settle()
+        self.assertEqual(self.rows(), ["Clouds", "Sea", "Trees", "|"], "the order given is still there")
+
+    def test_a_row_dragged_between_two_numbers_fits_there(self):
+        self.open(self.lettered(("A", 9), ("B", 8), ("C", 1)))
+        self.row("C").scroll_into_view_if_needed(); self.still()
+        self.drag("C", self.row("B").bounding_box()["y"] + 8)
+        self.assertEqual(self.stand(), ("ACB|", "10 9 8"), "no room between 9 and 8: the one above rises")
+
+    def test_the_order_by_buttons_with_a_note_on_a_row(self):
+        p = self.open(self.ordered())
+        self.press("Move The trees down")
+        self.assertEqual(self.saved_note("Order: Sea = 20 |"), "Order: Sea = 20 | not now: Trees, Clouds")
+        self.assertFalse(p.get_by_label("Note on The sea", exact=True).is_visible(), "a box only once it's asked for")
+        self.press("Write a note on The sea"); p.keyboard.type("rolls: not waves")
+        p.wait_for_function("() => (window.__mock.get('people/u_owner/answers/g8').note || '').includes('not waves')")
+        self.assertEqual(self.saved_note("Order:"), "Order: Sea = 20 | not now: Trees, Clouds\n- Sea: rolls: not waves")
+        self.assertFalse(p.locator("#note-g8").is_visible(), "the box with the order as text stays out of sight")
+
+    def test_a_typed_number_moves_nothing_until_sorted(self):
+        # A row that jumped as its number was typed left its owner unable to tell where anything had gone.
+        for width, touch in ((1000, False), (375, True)):
+            with self.subTest(width=width):
+                p = self.open(self.ordered(), width=width, height=800, touch=touch)
+                box = p.get_by_label("Weight of The trees", exact=True); box.scroll_into_view_if_needed(); self.still(); y = box.bounding_box()["y"]
+                self.weigh("The trees", "50")
+                self.assertEqual(self.stand(), ("SeaTrees|Clouds", "20 21 0"), "a number above the top one settles one above it")
+                self.assertAlmostEqual(box.bounding_box()["y"], y, delta=2)
+                self.assertIn("Not submitted: was 10. Goes to place 1", self.row("Trees").inner_text())
+                self.press("Sort now")
+                self.assertEqual(self.stand(), ("TreesSea|Clouds", "21 20 0"))
+                self.assertFalse(p.get_by_role("button", name="Sort now").is_visible())
+                self.weigh("The trees", "99")
+                self.assertEqual(self.weights(), ["21", "20", "0"], "the top row neither climbs nor sinks")
+                self.weigh("<b>Clouds</b>", "7")
+                self.assertEqual(self.saved_note("Order: Trees = 21, Sea = 20, Clouds"), "Order: Trees = 21, Sea = 20, Clouds = 7")
+                for wrong in ("", "-3", "soon"):
+                    self.weigh("The sea", wrong)
+                    self.assertEqual(self.weights(), ["21", "20", "7"], wrong)
+                self.ctx.close()
+        self.ctx = None
+
+    def test_the_arrows_change_the_number_just_enough(self):
+        p = self.open(self.lettered(("A", 90), ("B", 50), ("C", 1), ("D", 0)))
+        for key, way, stand in (("C", "up", ("ACB|D", "90 51 50 0")), ("C", "up", ("CAB|D", "91 90 50 0")), ("C", "down", ("ACB|D", "90 89 50 0")),
+                                ("D", "up", ("ACBD|", "90 89 50 1")), ("B", "down", ("ACDB|", "90 89 1 1")), ("B", "down", ("ACD|B", "90 89 1 0"))):
+            y = self.row(key).bounding_box()["y"] if self.page.evaluate("scrollY") > 300 else None
+            self.press(f"Move Row {key} {way}")
+            self.assertEqual(self.stand(), stand, (key, way))
+            if y is not None:
+                self.assertAlmostEqual(self.row(key).bounding_box()["y"], y, delta=3, msg="the button stays under the pointer")
+        self.assertTrue(p.get_by_role("button", name="Move Row B down", exact=True).is_disabled())
+        self.assertEqual(p.evaluate("document.activeElement.getAttribute('aria-label')"), "Move Row B up", "the keyboard stays on the row")
+
+    def test_an_arrow_passes_one_of_equal_numbers_never_two(self):
+        self.open(self.lettered(("A", 170), ("B", 170), ("C", 168), ("D", 50)))
+        for way, stand in (("up", ("ACBD|", "170 170 170 50")), ("up", ("CABD|", "171 170 170 50")), ("down", ("ACBD|", "170 170 170 50"))):
+            self.press(f"Move Row C {way}")
+            self.assertEqual(self.stand(), stand)
+        self.press("Undo all")
+        self.assertEqual(self.stand(), ("ABCD|", "170 170 168 50"))
+        self.ctx.close()
+        p = self.open(self.lettered(("A", 5), ("B", 5), ("C", 5)))
+        self.press("Move Row C up")
+        self.assertEqual(self.rows(), ["A", "C", "B", "|"])
+        self.saved_note("Order: A"); p.reload(); self.view = p.main_frame; self.settle()
+        self.assertEqual(self.rows(), ["A", "C", "B", "|"], "three equal numbers: the new place holds")
+
+    def test_the_wheel_turns_the_number_pointed_at(self):
+        p = self.open(self.lettered(("A", 9), ("B", 8), ("C", 1))); box = p.get_by_label("Weight of Row B", exact=True)
+        box.scroll_into_view_if_needed(); self.still(); b = box.bounding_box(); y = p.evaluate("scrollY")
+        p.mouse.move(b["x"] + 10, b["y"] + 10); p.mouse.move(b["x"] + 18, b["y"] + 12); p.wait_for_timeout(300)
+        for want in ("9", "10"):
+            p.mouse.wheel(0, -100); p.wait_for_function("([b, w]) => b.value === w", arg=[box.element_handle(), want])
+        self.assertEqual((self.rows(), p.evaluate("scrollY")), (["A", "B", "C", "|"], y), "neither the row nor the page moves")
+        for _ in range(14): p.mouse.wheel(0, 100); p.wait_for_timeout(30)
+        p.wait_for_function("(b) => b.value === '0'", arg=box.element_handle())
+        self.assertEqual(self.saved_note("Order: A = 9, C"), "Order: A = 9, C = 1 | not now: B", "never below 0")
+
+    def test_a_scrolling_page_turns_no_number_on_its_way(self):
+        p = self.open(self.ordered()); before = self.weights(); box = p.locator("#item-g8 .rank .place").nth(1)
+        box.scroll_into_view_if_needed(); self.still(); b = box.bounding_box()
+        p.mouse.move(b["x"] + 10, b["y"] - 60 if b["y"] > 60 else b["y"] + 60); p.mouse.wheel(0, 4); p.mouse.move(b["x"] + 10, b["y"] + 10)
+        for _ in range(4): p.mouse.wheel(0, -30)
+        self.still(); self.assertEqual(self.weights(), before, "begun beside it")
+        box.scroll_into_view_if_needed(); self.still(); b = box.bounding_box()
+        p.mouse.move(b["x"] + 10, b["y"] + 10); p.mouse.move(b["x"] + 18, b["y"] + 12); p.evaluate("scrollBy(0, -3)"); self.still(); p.wait_for_timeout(300)
+        p.mouse.wheel(0, -100); self.still()
+        self.assertEqual(self.weights(), before, "scrolled under a pointer at rest")
+
+    def test_the_list_by_keyboard_and_screen_reader(self):
+        p = self.open(self.lettered(("A", 9), ("B", 8)))
+        p.get_by_label("Weight of Row B", exact=True).focus()
+        p.keyboard.press("ArrowUp"); p.keyboard.press("ArrowUp"); p.keyboard.press("ArrowDown"); p.keyboard.press("ArrowUp")
+        self.assertEqual(self.weights(), ["9", "10"])
+        self.assertEqual(p.locator("#item-g8 .sr-only[role=status]").text_content(), "Row B: 10, place 1")
+        p.keyboard.type("4"); p.keyboard.press("Escape"); self.assertEqual(self.weights(), ["9", "10"], "Escape puts the number back")
+        self.assertEqual(self.text("#item-g8 .rank-say[role=status]"), "1 change not submitted yet")
+        p.keyboard.press("Tab"); self.assertEqual(p.evaluate("document.activeElement.getAttribute('aria-label')"), "Move Row B down", "Tab passes a disabled arrow")
+        p.keyboard.press("Enter"); self.assertEqual(self.stand(), ("AB|", "9 8"))
+        unnamed = p.evaluate("""[...document.querySelectorAll('#item-g8 .order :is(button, input, textarea)')].filter((n) => n.checkVisibility()
+          && !(n.getAttribute('aria-label') || n.textContent.trim())).length""")
+        self.assertEqual(unnamed, 0, "every control has a name")
+
+    def test_what_isnt_submitted_is_marked_and_undone(self):
+        p = self.open(self.lettered(("A", 30), ("B", 20), ("C", 10), ("D", 0)))
+        marks = lambda: {k: self.row(k).locator(".was").inner_text().split("\n")[0].removesuffix("Undo").strip() for k in "ABCD" if self.row(k).locator(".was").is_visible()}
+        say = lambda: self.text("#item-g8 .rank-say")
+        self.assertEqual((marks(), say()), ({}, "No changes to submit."))
+        self.weigh("Row C", "25"); self.press("Write a note on Row A"); p.keyboard.type("slower")
+        self.assertEqual((marks(), say()), ({"A": "Not submitted: new note", "C": "Not submitted: was 10. Goes to place 2"}, "2 changes not submitted yet"))
+        self.assertEqual(self.text("#submitBtn"), "Submit 1 new answer", "known at once, before the save")
+        self.saved_note("Order: A = 30, C = 25, B = 20 | not now: D\n- A: slower"); p.reload(); self.view = p.main_frame; self.settle()
+        self.assertEqual(len(marks()), 2, "still marked after a reload")
+        self.press("Undo the change to Row C")
+        self.assertEqual((self.stand(), list(marks())), (("ABC|D", "30 20 10 0"), ["A"]))
+        self.press("Undo all")
+        self.assertEqual((marks(), say()), ({}, "No changes to submit."))
+        p.wait_for_function("() => !window.__mock.get('people/u_owner/answers/g8')")
+        self.assertEqual(self.text("#submitBtn"), "Submit answers")
+
+    def test_undoing_goes_back_to_what_was_submitted(self):
+        # Undone, the note is the submitted one again, its time included: else Claude would read it as still being written.
+        p = self.open(self.lettered(("A", 30), ("B", 20), ("C", 10)))
+        self.weigh("Row C", "25"); self.saved_note("Order: A = 30, C"); self.submit()
+        sent = self.store("people/u_owner/answers/g8")
+        self.weigh("Row B", "99"); self.saved_note("Order: B = 31")
+        self.assertIn("was 20", self.row("B").inner_text())
+        p.reload(); self.view = p.main_frame; self.settle()
+        self.assertEqual(self.text("#item-g8 .rank-say"), "1 change not submitted yet", "against the submitted order, also after a reload")
+        self.press("Undo all")
+        self.assertEqual(self.stand(), ("ACB|", "30 25 20"))
+        self.saved_note("Order: A = 30, C = 25"); self.settle()
+        self.assertEqual({k: self.store("people/u_owner/answers/g8")[k] for k in ("note", "at")}, {k: sent[k] for k in ("note", "at")})
+        self.assertEqual((self.text("#submitBtn"), self.stand()[0]), ("Submit again", "ACB|"))
+
+    def test_the_list_says_how_a_submit_landed(self):
+        for width, touch in ((1000, False), (375, True)):
+            with self.subTest(width=width):
+                p = self.open(self.lettered(("A", 30), ("B", 20), ("C", 10)), width=width, height=800, touch=touch)
+                self.weigh("Row C", "25"); self.weigh("Row B", "0")
+                self.assertEqual(self.rows(), ["A", "B", "C", "|"])
+                self.submit()
+                self.assertEqual(self.stand(), ("AC|B", "30 25 0"), "Submit sorts")
+                self.assertRegex(self.text("#item-g8 .rank-say"), r"^Submitted .+\. Claude has it next\.$")
+                self.assertEqual(self.text("#item-g8 .landed"), "Submitted: Row B: 20 is now 0; Row C: 10 is now 25.")
+                self.assertIn("Submitted: was 10", self.row("C").inner_text())
+                # An edit after the Submit, then the list comes back from Claude, with a new row.
+                self.weigh("Row A", "26"); self.press("Write a note on Row B"); p.keyboard.type("later"); self.saved_note("Order: A = 26")
+                new = self.lettered(("A", 30), ("C", 25), ("N", 15), ("B", 0), askedAt=iso(0), landed="The order sent on 2026-10-18T02:52Z is in: Row C: 10 is now 25.")["items/g8"]
+                new["rank"][1]["mark"] = "Taken in: was 10"; new["rank"][2]["mark"] = "New"
+                p.evaluate("(x) => { window.__mock.set('receipts/u_owner', {readAt: x.askedAt}); window.__mock.set('items/g8', x); }", new)
+                p.wait_for_selector("#item-g8 .rank li[data-key=N]"); self.settle()
+                self.assertEqual(self.stand(), ("ACN|B", "26 25 15 0"), "what wasn't submitted is laid over the new list")
+                self.assertEqual(self.text("#item-g8 .rank-say"), "2 changes not submitted yet")
+                self.assertEqual(p.get_by_label("Note on Row B", exact=True).input_value(), "later")
+                self.assertIn("Taken in: was 10", self.row("C").inner_text()); self.assertIn("New", self.row("N").inner_text())
+                self.press("Undo all")
+                self.assertEqual(self.text("#item-g8 .landed"), "The order sent on Oct 18, 02:52 AM is in: Row C: 10 is now 25.")
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), width)
+                self.ctx.close()
+        self.ctx = None
+
+    def test_a_number_still_being_typed_goes_with_the_submit(self):
+        p = self.open(self.lettered(("A", 30), ("B", 20)))
+        p.get_by_label("Weight of Row A", exact=True).fill("5"); self.submit()
+        self.assertEqual((self.stand(), self.store("people/u_owner/answers/g8")["note"]), (("BA|", "20 5"), "Order: B = 20, A = 5"))
+        self.assertEqual(self.text("#submitBtn"), "Submit again")
+
+    def test_changes_outlive_a_list_that_came_back_while_the_page_was_closed(self):
+        p = self.open(self.lettered(("A", 30), ("B", 20)))
+        self.weigh("Row B", "50"); self.saved_note("Order: B = 31")
+        new = self.lettered(("A", 40), ("B", 20), ("N", 5), askedAt=iso(0))["items/g8"]
+        p.evaluate("(x) => { data = JSON.parse(sessionStorage.getItem('__mockdb')); data['items/g8'] = x; sessionStorage.setItem('__mockdb', JSON.stringify(data)); }", new)
+        p.reload(); self.view = p.main_frame; self.settle()
+        self.assertEqual(self.stand(), ("ABN|", "40 31 5"))
+        self.assertIn("Not submitted: was 20", self.row("B").inner_text())
+
+    def test_a_row_held_while_the_list_changes_isnt_taken_from_the_hand(self):
+        p = self.open(self.lettered(("A", 30), ("B", 20), ("C", 10)))
+        self.row("C").scroll_into_view_if_needed(); self.still(); at = self.row("C").locator(".name").bounding_box(); up = self.row("A").bounding_box()["y"] - 4
+        p.mouse.move(at["x"] + 10, at["y"] + 8); p.mouse.down(); p.mouse.move(at["x"] + 10, up, steps=20)
+        p.evaluate("(x) => window.__mock.set('items/g8', x)", self.lettered(("A", 30), ("B", 20), ("C", 10), ("N", 5))["items/g8"]); self.settle()
+        self.assertEqual(self.rows(), ["C", "A", "B", "|"])
+        p.mouse.up(); self.settle()
+        self.assertEqual(self.stand(), ("CABN|", "40 30 20 5"), "the new row comes once it's let go")
+
+    def test_an_order_from_an_earlier_round_gives_way_to_the_new_list(self):
+        data = self.ordered(askedAt=iso(1))
+        data["people/u_owner/answers/g8"] = {"note": "Order: Trees = 9, Sea = 3 | not now: Clouds", "at": iso(30)}
+        self.open(data)
+        self.assertEqual(self.rows(), ["Sea", "Trees", "|", "Clouds"])
+
+    def test_find_by_words_or_id(self):
+        data = self.ordered(rank=[{"key": f"k{n}", "wid": f"W{n}", "title": f"Row {n}", "weight": 50 - n, "lines": ["Salt water." if n == 7 else "Dry."],
+                                   **({"details": "<p>A <b>hidden</b> reef.</p>"} if n == 3 else {})} for n in range(1, 13)])
+        for width, touch in ((1000, False), (375, True)):
+            with self.subTest(width=width):
+                p = self.open(data, width=width, height=800, touch=touch); find = p.get_by_label("Find a row on the list")
+                for want, rows in (("w1", ["k1"]), ("water SALT", ["k7"]), ("reef", ["k3"]), ("zzz", []), ("row 1", ["k1", "k10", "k11", "k12"])):
+                    find.fill(want)
+                    self.assertEqual([k for k in self.rows() if k != "|"], rows, want)
+                    self.assertEqual(self.text("#item-g8 .rank-search [role=status]"), f"{len(rows)} of 12 rows")
+                self.press("Move Row 10 up"); find.fill("")
+                self.assertEqual(self.rows()[:3], ["k10", "k1", "k2"], "an arrow passes the neighbour in view")
+                self.ctx.close()
+        p = self.open(self.ordered())
+        self.assertFalse(p.locator("#item-g8 .rank-search").is_visible(), "a short list needs no search")
+
+    def test_a_rows_details_open_under_it(self):
+        (self.folder / "list").mkdir(exist_ok=True)
+        (self.folder / "list/sea.svg").write_text('<svg xmlns="http://www.w3.org/2000/svg" width="900" height="300"><rect width="900" height="300" fill="teal"/></svg>')
+        data = self.ordered()
+        data["items/g8"]["rank"][0].update(wid="W1", details="<p>Rolls, see G2 and <a href=\"https://example.com/sea\">the paper</a>.<script>window.__pwned=1</script></p>",
+                                           media=[{"file": "list/sea.svg", "say": "The sea today."}, {"file": "list/none.mp4", "say": "The rolls."}, {"file": "javascript:alert(1)", "say": "Bad"}])
+        for width, touch in ((1000, False), (375, True)):
+            with self.subTest(width=width):
+                p = self.open(data, width=width, height=800, touch=touch); row = self.row("Sea"); info = row.locator(".info")
+                self.assertEqual(row.locator(".wid").inner_text(), "W1")
+                self.assertEqual(self.row("Trees").locator("button.link:visible", has_text="Details").count(), 0, "nothing known, no button")
+                button = p.get_by_role("button", name="Details of The sea", exact=True)
+                self.assertEqual(button.get_attribute("aria-expanded"), "false")
+                button.focus(); p.keyboard.press("Enter")
+                self.assertEqual((button.get_attribute("aria-expanded"), info.is_visible()), ("true", True))
+                self.assertEqual(info.get_attribute("id"), button.get_attribute("aria-controls"))
+                self.assertEqual((info.locator("img").count(), info.locator("video").count()), (1, 1), "a script address is no picture")
+                self.assertEqual(info.locator("img").get_attribute("alt"), "The sea today.")
+                p.wait_for_function("() => document.querySelector('.rank .info img').naturalWidth === 900")
+                self.assertTrue(info.locator("video").evaluate("(v) => v.controls && v.paused && v.getAttribute('aria-label') === 'The rolls.'"))
+                p.wait_for_function("() => document.querySelector('.rank .info').innerText.includes(\"couldn't be loaded\")")
+                self.assertEqual(info.locator("a.qref").inner_text(), "G2"); self.assertEqual(info.locator("a[target=_blank]").inner_text(), "the paper")
+                self.assertIsNone(p.evaluate("window.__pwned || null"))
+                self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), width)
+                p.evaluate("window.__mock.set('feed/f7', {at: new Date().toISOString(), html: 'news'})"); self.settle()
+                self.assertTrue(info.is_visible(), "still open after a draw")
+                row.locator(".name").click(); self.assertFalse(info.is_visible(), "a click on the title does the same")
+                self.ctx.close()
+        self.open(data); self.row("Trees").scroll_into_view_if_needed(); self.still()
+        self.drag("Sea", self.row("Trees").bounding_box()["y"] + 24)
+        self.assertEqual((self.rows()[:2], self.row("Sea").locator(".info").is_visible()), (["Trees", "Sea"], False), "a drag by the title opens nothing")
+
+    def test_rows_in_work_are_marked_without_moving(self):
+        p = self.open(self.ordered()); before = self.rows(); config = seed()["config/page"]
+        self.assertEqual(p.locator("#item-g8 .rank .work").count(), 0)
+        work = lambda key, who, m: {"key": key, "who": who, "say": "reads <b>reports</b>", "since": iso(m + 9), "at": iso(m)}
+        put = lambda rows: (p.evaluate("(c) => window.__mock.set('config/page', c)", {**config, "working": rows}), self.settle())
+        put([work("Trees", "helper", 2), work("Clouds", "me", 60 * 7), work("Gone", "background", 1)])
+        self.assertEqual(p.locator("#item-g8 .rank .work").count(), 2)
+        self.assertIn("In work: a helper", self.row("Trees").inner_text()); self.assertIn("reads <b>reports</b>, since", self.row("Trees").inner_text())
+        self.assertIn("Last heard of", self.row("Clouds").inner_text(), "after six hours without a word")
+        self.assertEqual(self.rows(), before)
+        put([])
+        self.assertEqual((p.locator("#item-g8 .rank .work").count(), self.rows()), (0, before))
+
+    def test_a_row_links_the_question_it_waits_for(self):
+        data = self.ordered()
+        data["items/g8"]["rank"][1]["needs"] = [{"ref": "G2", "say": "Which green?"}, {"ref": "X9", "url": "https://example.com/other"}, {"ref": "X7", "url": "javascript:alert(1)"}]
+        p = self.open(data); needs = self.row("Trees").locator(".foot")
+        self.assertIn("Waits for G2: Which green?", needs.inner_text())
+        self.assertEqual(p.get_by_role("link", name="Waits for X9").get_attribute("href"), "https://example.com/other")
+        self.assertEqual(needs.locator("a").count(), 2, "an unsafe address is no link")
+        self.assertIn("G8", self.text("#item-g2 .refby"))
+        p.click("#item-g2 .opt[data-key='a']"); self.settle()
+        self.assertIn("Answered: G2", needs.inner_text())
+        p.get_by_role("link", name="Answered: G2").click(); self.still()
+        self.assertEqual(p.evaluate("document.activeElement.id"), "item-g2")
+        self.ctx.close()
+        p = self.open(data, width=375, height=800, touch=True)
+        p.get_by_role("link", name="Waits for G2").tap()
+        self.assertEqual(self.row("Trees").locator("aside.peek").count(), 1, "on a phone the preview opens in the row")
+
+    def test_whoever_cant_answer_sees_the_list_without_controls(self):
+        data = self.ordered(landed="The order sent on 2026-10-18T02:52Z is in.")
+        p = self.open(data, cfg={"me": None, "isOwner": False})
+        self.assertEqual(self.rows(), ["Sea", "Trees", "|", "Clouds"])
+        self.assertTrue(p.get_by_label("Weight of The sea").is_disabled())
+        self.assertEqual(p.locator("#item-g8 .order button:visible").count(), 0)
+        self.assertIn("is in.", self.text("#item-g8 .landed"))
+
+    def test_a_list_fits_a_phone(self):
+        data = self.ordered(landed="The order sent on 2026-10-18T02:52Z is in: " + "A long title without end; " * 6)
+        data["items/g8"]["rank"][0].update(wid="W123", mark="Taken in: was 1234", needs=[{"ref": "G2", "say": "Which of the many blues that were shown?"}])
+        data["config/page"]["working"] = [{"key": "Sea", "who": "background", "say": "x" * 80, "since": iso(3), "at": iso(1)}]
+        for width in (320, 375):
+            p = self.open(data, width=width, height=800, touch=True)
+            self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth"), width)
+            small = p.evaluate("[...document.querySelectorAll('#item-g8 .rank button')].filter((b) => b.checkVisibility() && b.getBoundingClientRect().height < 34).map((b) => b.textContent)")
+            self.assertEqual(small, [], "buttons a finger can hit")
+            self.ctx.close()
+        self.ctx = None
+
     def test_more_detail_folds_the_evidence(self):
         # What a careful reader might check folds under "More detail", so the question reads in a minute,
         # without losing context.
@@ -404,7 +767,7 @@ class PageTest(unittest.TestCase):
         script = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(script)
         config = ["bulk", "delegated", "eyebrow", "footer", "kinds", "lede", "owner", "panels", "pendingText", "queueKey", "savedText",
-                  "sound", "unsafe", "urgent"]
+                  "sound", "unsafe", "urgent", "working"]
         mark = {"answerAt": iso(9), "answerHash": "00000000", "at": iso(8), "label": "Agreed", "reply": "Agreed.", "status": "read"}
         past = {"uid": "u_owner", "who": "owner", "choiceLabel": "A", "note": "n", "at": iso(90)}
         opinion = {"by": "Reviewer", "pick": "b", "text": "Faster.", "why": "Faster."}
@@ -418,6 +781,12 @@ class PageTest(unittest.TestCase):
                 bad["c-" + f] = {**good, "choices": [{**good["choices"][0], f: v}, good["choices"][1]]}
             for f in sorted(script.STEP_FIELDS):
                 bad["s-" + f] = {**good, "group": "yours", "steps": [{"text": "Run", "command": "ls", f: v}]}
+            row = {"key": "Sea", "title": "The sea", "weight": 3, "wid": "W1", "lines": ["Two days."], "details": "<p>Rolls.</p>", "mark": "New",
+                   "media": [{"file": "sea.png", "say": "Sea"}], "needs": [{"ref": "G2", "say": "Which?"}]}
+            for f in sorted(script.RANK_FIELDS):
+                bad["r-" + f] = {**good, "rank": [{**row, f: v}, {"key": "Trees", "title": "Trees"}]}
+            bad["r-media-in"] = {**good, "rank": [{**row, "media": [v, {"file": v, "say": v}], "needs": [v, {"ref": v, "say": v, "url": v}]}]}
+            data["config/page"]["working"] = [v, {"key": "Sea", "who": v, "say": v, "since": v, "at": v}]
             for name, whole in (("read", mark), ("history", past), ("secondOpinion", opinion)):
                 for f in whole:
                     one = {**whole, f: v}
@@ -440,6 +809,7 @@ class PageTest(unittest.TestCase):
                   const drawn = () => new Promise((r) => setTimeout(() => requestAnimationFrame(r)));
                   for (const f of fields) { window.__mock.set('config/page', {...sound, [f]: v}); await drawn(); }
                   window.__mock.set('config/page', sound); await drawn(); }""", [config, v, data["config/page"]])
+                p.evaluate("document.querySelectorAll('.rank button[aria-expanded]:not([hidden])').forEach((b) => b.click())")
                 p.click("#item-g1 .opt[data-key='b']", timeout=5000)
                 self.settle()
                 self.assertEqual((self.store("people/u_owner/answers/g1") or {}).get("choice"), "b")
