@@ -798,6 +798,15 @@ class QueueScript(unittest.TestCase):
         r = self.run_q("config", "t", "--undelegate", "--version", "3")
         self.assertNotIn("delegated", json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8")))
 
+    def test_one_panel_can_have_a_link(self):
+        self.init(); panels = self.tmp / "panels.json"
+        def ask(ok, *list_):
+            panels.write_text(json.dumps([{"id": str(n), "html": "<p>Now: the harbour.</p>", **p} for n, p in enumerate(list_)])); return self.run_q("config", "t", "--panels", panels, ok=ok).stdout
+        ask(True, {"title": "Roadmap", "link": True}, {"title": "A title as long as a whole sentence"})
+        self.assertIn("1 to 16 characters", ask(False, {"title": "A title as long as a whole sentence", "link": True}))
+        self.assertIn("Only one panel", ask(False, {"title": "Roadmap", "link": True}, {"title": "Plan", "link": True}))
+        self.assertIn("true or false", ask(False, {"title": "Roadmap", "link": "yes"}))
+
     def test_you_in_a_shared_queues_news(self):
         # In a queue shared with anyone else, "you" belongs only in a question with a `for`, since
         # each reader takes it as themselves. Eight news lines on one queue broke that rule later, so the script refuses it.

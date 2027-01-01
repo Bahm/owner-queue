@@ -72,7 +72,7 @@ Plain-text fields render `backticks` as code and never as HTML. Everything a per
 | `urgent` | `false` turns off "The three most urgent decisions" |
 | `unsafe` | `{unattendedWake, collaboratorWake}`; only through `Q config` flags |
 | `delegated` | What collaborators may decide on their own, shown under the status line; only through `Q config --delegate` |
-| `panels` | `[{id, title, note, html}]`: sections after "Needs you, in person" |
+| `panels` | `[{id, title, note, html, link}]`: sections after "Needs you, in person"; `link: true` gives one of them a link of its own (see Panels) |
 | `working` | `[{key, who, say, since, at}]`: the list rows a session is on now, marked on the page; only through `Q config --working` ("A list to put in order"). Checked on every config write, and kept in each |
 | `kinds`, `bulk`, `savedText`, `pendingText` | Extra kind labels; an "Accept all Recommended" button `{kind, label?}`; save and tally wording. Labels the page shows every viewer: "you" and "my" in them read as the viewer, so name Claude's picks "Recommended" |
 
@@ -106,7 +106,7 @@ Board view shows the same questions as cards in columns; List view goes back. Ea
 | Scheduled | `waiting` |
 | Done | The newest 8, then Show all |
 
-It looks as the prototype the owner chose on 1 January 2027, and should keep doing so: a first version under the list's own header was turned down. A green band holds the title, how many decisions wait, the status line, Find, News and Submit. Under it one line says when the viewer submitted, names a warning (press it for all of it) and has two links: More, to the panels (a single panel with a short title goes by its title), and List view. It stays one line on a phone: panel titles run to whole sentences, and in 2.42.0 three of them took a third of the screen. With nothing in Your move, its column shows the three newest entries of For information. The columns fill the window and scroll one by one; on a phone one shows at a time.
+It looks as the prototype the owner chose on 1 January 2027, and should keep doing so: a first version under the list's own header was turned down. A green band holds the title, how many decisions wait, the status line, Find, News and Submit. Under it one line says when the viewer submitted, names a warning (press it for all of it) and has these links: the panel with `link`, if there is one; More, to the other panels (a single panel with a short title goes by its title), and List view. It stays one line on a phone: panel titles run to whole sentences, and in 2.42.0 three of them took a third of the screen. With nothing in Your move, its column shows the three newest entries of For information. The columns fill the window and scroll one by one; on a phone one shows at a time.
 
 - **A card** shows the ref, chips, title, what waits (`blocking`, else `priorityReason`) and the Recommended option with Pick; in Ready to send, the answer with Take back; in Claude's move, whether Claude has read it; in Done, the answer and the outcome. With a mouse, dragging between Your move and Ready to send does the same as the two buttons, and marks a step as done. A line at the foot of the screen says what happened, with Undo.
 - **An opened card** is the question's own card from the list, moved into a panel at the side, so everything in it works as in the list. Its `ask` is the headline (past 220 characters, the title is), and a first paragraph of `context` that starts with "In short" stands in a green box.
@@ -136,7 +136,7 @@ A card with `rank` shows its rows by number: the higher, the further up; 0 stand
 
 ## Panels
 
-`Q config <slug> --panels panels.json`, where `panels.json` is `[{"id", "title", "note", "html"}]`. Files the panel uses are published beside the page with Artifact publish `files`, e.g. `{"game/godgame.html": "<path>"}`, which keeps their bytes out of the conversation. These buttons work in a panel, a question's `context` and `details`, For information and the status line (the last two on a page from 2.36.1 on; `queue.py` refuses one there on an older page):
+`Q config <slug> --panels panels.json`, where `panels.json` is `[{"id", "title", "note", "html", "link"}]`. `"link": true`, on at most one panel, whose title is then 16 characters or less, puts a link with its title always in sight: beside Board view in the list, before More on the board (a page from 2.45.0 on; an older one ignores it). Use it for what the reader comes back to, such as a roadmap. Files the panel uses are published beside the page with Artifact publish `files`, e.g. `{"game/godgame.html": "<path>"}`, which keeps their bytes out of the conversation. These buttons work in a panel, a question's `context` and `details`, For information and the status line (the last two on a page from 2.36.1 on; `queue.py` refuses one there on an older page):
 
 - `<button data-play="game/godgame.html">Play here</button>` opens that file in a frame below the button, on click only, and scrolls it into view. Each button opens and closes its own. **Full screen** above the frame, or F11 while playing, fills the window, and the whole screen where the browser allows it; the build isn't loaded again, but its window changes size, so it must follow `resize`.
 - `<button data-save="hand/rest.png">Download</button>` saves one file through the downloads capability.

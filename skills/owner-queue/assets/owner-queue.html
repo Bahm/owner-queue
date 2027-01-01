@@ -43,13 +43,13 @@ p { margin: 0; }
 .masthead { display: grid; gap: .45rem; background: var(--b-top); color: var(--b-on); margin-top: -24px; padding-block: max(16px, env(safe-area-inset-top, 0px)) 16px; box-shadow: 0 0 0 100vmax var(--b-top); clip-path: inset(0 -100vmax); }
 .masthead h1 { font-size: clamp(1.6rem, 5vw, 1.9rem); font-weight: 800; }
 .masthead :focus-visible { outline-color: var(--b-sun); } .masthead a { color: var(--b-on); }
-.tally-row { display: flex; gap: .4rem 1rem; align-items: center; justify-content: space-between; }
-.masthead #viewBtn { flex: none; min-height: 40px; background: #ffffff14; border-color: #ffffff3d; color: var(--b-on); }
+.tally-row { display: flex; flex-wrap: wrap; gap: .4rem .7rem; align-items: center; justify-content: space-between; } .tally-row .tally { flex: 1 1 7.6rem; } .tally strong { white-space: nowrap; }
+.head-acts { flex: none; display: flex; gap: .5rem; } .masthead .head-acts button { min-height: 40px; background: #ffffff14; border-color: #ffffff3d; color: var(--b-on); }
 .masthead :is(.tally span, .lede) { color: var(--b-on2); }
 .masthead .unsafe { background: none; border: 0; padding: 0; color: var(--b-warn); font-size: .84rem; } .masthead .delegated { color: var(--b-on2); border-color: #ffffff3d; }
 .after { display: flex; flex-wrap: wrap; gap: .2rem 1rem; align-items: baseline; margin-top: -1rem; } .after .submit-line { flex: 1 1 16rem; } .after .folds { margin-left: auto; }
 .after:not(:has(> :not([hidden], :empty))) { display: none; }
-@media (max-width: 700px) { .after .unsent { display: none; } }   /* Submit's own text says it */
+@media (max-width: 700px) { .after .unsent { display: none; } .tally-row .tally strong { font-size: 1.1rem; } .masthead .head-acts button { padding-inline: .6rem; } }   /* Submit's own text says it */
 .tail { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; } .tail .eyebrow { flex-basis: 100%; margin-top: .3rem; }
 .eyebrow { font-family: var(--font-mono); font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .tally { display: flex; flex-wrap: wrap; gap: .3rem .9rem; align-items: baseline; }
@@ -375,7 +375,7 @@ html:has(body.is-board), body.is-board { height: 100%; }
 @media (max-width: 700px) {
   .is-board .band { padding: max(12px, env(safe-area-inset-top, 0px)) 16px 12px; gap: 10px; } .band h1 { font-size: 26px; } .band-text { flex-basis: 100%; } .band-say { font-size: 14.5px; -webkit-line-clamp: 2; }
   .band-acts { width: 100%; flex-wrap: nowrap; } .band input { flex: 1; width: 0; min-width: 0; } .is-board .band-acts button { flex: none; padding-inline: 13px; max-width: 60%; }
-  .is-board .under { padding: 0 16px; flex-wrap: nowrap; align-items: flex-start; } .under-say { flex-basis: 0; margin-block: 8px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; } .under-say:has(.is-error, .pending, #warnBtn:not([hidden])) { -webkit-line-clamp: 2; } .under-say.is-open { display: block; } .under-links { flex: none; flex-wrap: nowrap; }
+  .is-board .under { padding: 0 16px; flex-wrap: nowrap; align-items: flex-start; } .under-say { flex-basis: 0; margin-block: 8px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; } .under-say:has(.is-error, .pending, #warnBtn:not([hidden])) { -webkit-line-clamp: 2; } .under-say.is-open { display: block; } .under-links { flex: none; flex-wrap: nowrap; gap: 14px; }
   .tabs { display: flex; }
   .board { display: flex; scroll-snap-type: x mandatory; padding: 0 16px max(12px, env(safe-area-inset-bottom, 0px)); scroll-padding-inline: 16px; scrollbar-width: none; } .lane { flex: 0 0 100%; scroll-snap-align: start; }
   .card-panel, .card-panel.is-wide { width: 100%; } .card-top, .card-body, .card-foot { padding-left: 16px; } .card-body, .card-foot { padding-right: 16px; } .is-board .tile-act button { min-width: 64px; } .is-board #news-foot button { padding-inline: 12px; font-size: 15px; white-space: nowrap; }
@@ -394,7 +394,7 @@ html:has(body.is-board), body.is-board { height: 100%; }
 
   <header class="masthead">
     <h1 id="title">__QUEUE_TITLE__</h1>
-    <div class="tally-row"><p class="tally" id="tally"><strong>Needs you: …</strong><span>Loading the queue.</span></p><button type="button" id="viewBtn">Board view</button></div>
+    <div class="tally-row"><p class="tally" id="tally"><strong>Needs you: …</strong><span>Loading the queue.</span></p><span class="head-acts"><button type="button" id="panelBtn" hidden></button><button type="button" id="viewBtn">Board view</button></span></div>
     <div class="lede" id="lede"><p>Everything in this workstream that needs you is here: decisions, steps only you can take, and results to review, most important first. Pick an answer and add a note if it needs one. Your answers save as you go.</p></div>
     <p class="unsafe" id="unsafe" hidden></p>
     <p class="delegated" id="delegated" hidden></p>
@@ -1785,7 +1785,7 @@ function lendAll() {
   const say = $("under-say"), links = $("under-links"), news = $("news-body"), foot = $("news-foot");
   lend($("title"), $("band-text"), $("band-say"));
   lend($("lede"), $("band-say")); lend($("submitBtn"), $("band-acts"));
-  lend($("status"), say, $("warnBtn")); lend($("submitLine"), say); lend($("viewBtn"), links);
+  lend($("status"), say, $("warnBtn")); lend($("submitLine"), say); lend($("viewBtn"), links); lend($("panelBtn"), links, $("moreBtn"));
   lend($("feed-section"), news); if (sectionViews.size) lend(sectionViews.get("panels").root, news);
   for (const id of ["unsafe", "delegated", "footer", "eyebrow"]) lend($(id), news);
   lend($("pingBtn"), foot);
@@ -1984,15 +1984,23 @@ function showSection(sec) {
 }
 function closeNews() { if ($("news").open) $("news").close(); }
 let newsSeen = load("oq:news") || "";
+// One panel can have a link of its own, always in sight: the owner wanted a roadmap to keep track of, and behind More it was
+// two presses away (1 January 2027). One, and short, so the line under the band stays a line on a phone.
+function linkedPanel() { return records(config.panels).findIndex((p) => p.link === true && String(p.title || "").trim()); }
+function openPanel(k) {
+  const sec = sectionViews.get("panels").list.children[k]; if (!sec) return;
+  if (boardOn) openNews(); sec.style.scrollMarginTop = boardOn ? "" : ($("bar").offsetHeight + 12) + "px"; showSection(sec);
+}
 function paintNews() {
+  const own = linkedPanel(); $("panelBtn").hidden = own < 0; $("panelBtn").textContent = own < 0 ? "" : clip(String(records(config.panels)[own].title).trim(), 16);
   if (!boardOn) return;
   const all = feedKept(), newest = all.length ? String(all[0][1].at) : "";
   if ($("news").open && newest && newest !== newsSeen) { newsSeen = newest; store("oq:news", newest); }
   const n = all.filter(([, f]) => !(msOf(f.at) <= msOf(newsSeen))).length, b = $("newsBtn");
   b.textContent = n ? "News " + n : "News"; b.setAttribute("aria-label", "News from Claude" + (n ? ", " + n + " new" : ""));
   // One link for the panels: their titles run to whole sentences, and three of them took a third of a phone's screen.
-  const view = sectionViews.get("panels"), titles = records(config.panels).map((x) => String(x.title || "")), more = $("moreBtn"), one = titles.length === 1 && titles[0] && titles[0].length <= 16;
-  more.hidden = !titles.length; more.textContent = one ? titles[0] : "More"; more.setAttribute("aria-label", one ? titles[0] : "More from Claude"); more.title = titles.join("\n");
+  const view = sectionViews.get("panels"), titles = records(config.panels).map((x) => String(x.title || "")), rest = titles.filter((t, k) => k !== own), more = $("moreBtn"), one = rest.length === 1 && rest[0] && rest[0].length <= 16;
+  more.hidden = !rest.length; more.textContent = one ? rest[0] : "More"; more.setAttribute("aria-label", one ? rest[0] : "More from Claude"); more.title = rest.join("\n");
   if (changedKey(view, "index", titles)) view.index.replaceChildren(...(titles.length > 1 ? titles.map((title, k) => { const o = el("button", "plain", title || "Untitled"); o.type = "button"; o.addEventListener("click", () => showSection(view.list.children[k])); return o; }) : []));
 }
 function closeCard() { if ($("card").open) $("card").close(); }
@@ -2029,7 +2037,7 @@ function setView(on) {
 function paintView() {
   for (const n of [document.body, document.querySelector(".wrap")]) n.classList.toggle("is-board", boardOn);
   if (boardOn) lendAll(); else { sendHome(); $("toast").replaceChildren(); }
-  $("viewBtn").textContent = boardOn ? "List view" : "Board view"; $("viewBtn").className = boardOn ? "plain" : "";
+  $("viewBtn").textContent = boardOn ? "List view" : "Board view"; $("viewBtn").className = $("panelBtn").className = boardOn ? "plain" : "";
   $("note-anything-else").placeholder = boardOn ? "A wish, a worry, a question" : "";
   if ($("section-board")) $("section-board").hidden = !boardOn;
   fitBoard();
@@ -2207,7 +2215,7 @@ function renderSubmit() {
   }
   const u = unsafe(), warn = $("unsafe");
   const w = [], brief = [];
-  if (u.unattendedWake) brief.push("Unattended wake is on."); if (u.unattendedWake && u.collaboratorWake) brief.push("Collaborator wake is on.");
+  if (u.unattendedWake) brief.push("Wake is on."); if (u.unattendedWake && u.collaboratorWake) brief.push("Collaborator wake is on.");
   if (u.unattendedWake) w.push("Unattended wake is on: the owner's submits start Claude with nobody watching.");
   if (u.unattendedWake && u.collaboratorWake) w.push("Collaborator wake is on: anyone this queue is shared with can start Claude by submitting.");
   // In the warning line, not the status line, where every render overwrote "That wasn't saved" with it.
@@ -2469,7 +2477,8 @@ async function start() {
   $("collapseAll").addEventListener("click", () => foldAll(true));
   paintView(); $("viewBtn").addEventListener("click", () => setView(!boardOn));
   $("boardFind").addEventListener("input", render);
-  $("newsBtn").addEventListener("click", () => openNews()); $("warnBtn").addEventListener("click", () => openNews($("unsafe"))); $("moreBtn").addEventListener("click", () => openNews(sectionViews.get("panels").root));
+  $("newsBtn").addEventListener("click", () => openNews()); $("warnBtn").addEventListener("click", () => openNews($("unsafe"))); $("moreBtn").addEventListener("click", () => { const n = records(config.panels).length, own = linkedPanel(); if (n === 2 && own >= 0) openPanel(1 - own); else openNews(sectionViews.get("panels").root); });
+  $("panelBtn").addEventListener("click", () => openPanel(linkedPanel()));
   $("news-close").addEventListener("click", closeNews); $("news").addEventListener("close", () => { closePeek(false); stopPlaying($("news")); });
   for (const box of ["band-say", "under-say"]) $(box).addEventListener("click", (e) => { if (!e.target.closest("a, button, summary")) $(box).classList.toggle("is-open"); });   // cut short, a tap shows all of it
   $("card-close").addEventListener("click", closeCard); $("card").addEventListener("close", cardClosed);

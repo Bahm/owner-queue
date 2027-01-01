@@ -1748,7 +1748,7 @@ class PageTest(unittest.TestCase):
         p.reload(); self.view = p.main_frame; self.settle(); self.assertEqual(self.text("#newsBtn"), "News 1", "kept in this browser")
         self.press("Builds"); news.get_by_role("button", name="Play it").click(); self.assertEqual(p.locator("#news .play-frame").count(), 1)
         p.click("#news-close"); self.settle(); self.assertEqual(p.locator(".play-frame").count(), 0, "nothing plays unseen")
-        self.assertIn("Unattended wake is on.", self.text("#under")); self.press("Unattended wake is on."); self.assertTrue(p.locator("#news #unsafe").is_visible())
+        self.assertIn("Wake is on.", self.text("#under")); self.press("Wake is on."); self.assertTrue(p.locator("#news #unsafe").is_visible())
 
     def test_a_phones_screen_goes_to_the_cards(self):
         # The owner's own screen, 1 January 2027: three panels with titles as long as sentences, a small line above the title,
@@ -1795,6 +1795,30 @@ class PageTest(unittest.TestCase):
                 p.evaluate("scrollTo(0, 900)"); self.settle(); self.assertLess(y("#bar")["y"], 1); self.assertLess(y("#bar")["height"], 64)
                 p.click("#submitBtn"); self.settle(); self.assertIn("Submitted.", self.text("#bar")); self.assertIn("Sent to Claude", self.text("#toast"))
             p.click("#viewBtn"); self.settle(); p.click("#viewBtn"); self.settle(); self.assertTrue(p.locator("#bar #submitBtn").is_visible() and p.locator("#tail #pingBtn").is_visible())
+            self.ctx.close()
+        self.ctx = None
+
+    def test_a_panel_with_a_link_of_its_own(self):
+        # Asked for the owner's roadmap, 1 January 2027: behind More it was two presses away.
+        long = lambda n: "<p>" + f"Text {n}. " * 300 + "</p>"
+        panels = [{"id": "a", "title": "Your questions in chat, answered", "html": long(1)}, {"id": "b", "title": "What was done with your answers", "html": long(2)}, {"id": "r", "title": "Roadmap", "html": long(3), "link": True}]
+        data = {**seed(), "people/u_owner": {"submittedAt": iso(100)}, "receipts/u_owner": {"readAt": iso(90)}}; data["config/page"] = {**data["config/page"], "panels": panels, "unsafe": {"unattendedWake": True}}
+        at = "(sel) => { const s = document.activeElement; return [s.querySelector('h2')?.textContent, Math.round(s.getBoundingClientRect().top - document.querySelector(sel).getBoundingClientRect()[sel === '#bar' ? 'bottom' : 'top'])]; }"
+        for w, h in ((360, 686), (1360, 820)):
+            p = self.open(data, width=w, height=h, touch=w < 700); self.still()
+            self.assertLess(p.locator(".tally-row").bounding_box()["height"], 46, "the count and both buttons on one row")
+            p.click("#panelBtn"); self.still(); name, top = p.evaluate(at, "#bar"); self.assertEqual(name, "Roadmap"); self.assertTrue(0 <= top < 30, top)
+            p.evaluate("scrollTo(0, 0)"); p.click("#viewBtn"); self.settle()
+            self.assertEqual([t for t in p.locator("#under-links button").all_inner_texts() if t], ["Roadmap", "More", "List view"])
+            self.assertLess(p.locator("#under").bounding_box()["height"], 62); self.assertLess(p.locator("#under-links").bounding_box()["height"], 46); self.assertEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+            self.press("Roadmap"); self.still(); name, top = p.evaluate(at, "#news-body"); self.assertEqual(name, "Roadmap"); self.assertTrue(-1 <= top < 30, top); p.click("#news-close"); self.settle()
+            set_panels = "(list) => window.__mock.set('config/page', { ...window.__mock.get('config/page'), panels: list })"
+            p.evaluate(set_panels, panels[1:]); self.settle(); self.press("More from Claude"); self.still(); self.assertEqual(p.evaluate(at, "#news-body")[0], panels[1]["title"]); p.click("#news-close"); self.settle()
+            p.evaluate(set_panels, panels[2:]); self.settle(); self.assertTrue(p.locator("#moreBtn").is_hidden(), "nothing else to show")
+            p.evaluate(set_panels, panels[:2]); self.settle(); self.assertTrue(p.locator("#panelBtn").is_hidden())
+            p.evaluate(set_panels, [panels[0], {**panels[2], "title": "Roadmap for 2027"}]); self.settle()      # the longest the script lets through
+            for _ in range(2):
+                self.assertTrue(p.locator("#panelBtn").is_visible()); self.assertEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0); p.click("#viewBtn"); self.settle()
             self.ctx.close()
         self.ctx = None
 

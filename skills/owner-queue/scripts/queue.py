@@ -1288,6 +1288,13 @@ def cmd_config(a):
         for p in panels:
             lint_html(f"panel {p.get('id')}", p.get("html", ""), errors, warnings)
             lint_you(state, f"panel {p.get('id')}", p.get("html", ""), errors, a.allow_you)
+            if "link" in p and not isinstance(p["link"], bool):
+                errors.append(f"panel {p.get('id')}: `link` is true or false.")
+            elif p.get("link") and not 1 <= len(str(p.get("title") or "").strip()) <= 16:
+                errors.append(f"panel {p.get('id')}: a panel with `link` needs a title of 1 to 16 characters, like \"Roadmap\": "
+                              "it's the link's text, on one line of a phone.")
+        if sum(p.get("link") is True for p in panels) > 1:
+            errors.append("Only one panel can have `link`: the line it's on has room for one.")
         if not report(errors, warnings, checklist=False):
             die("Not written.")
         c["panels"] = panels
