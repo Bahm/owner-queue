@@ -846,11 +846,31 @@ function blocks(item) { return typeof item.blocking === "string" && item.blockin
 function sorted() { return [...items.entries()].sort(([, a], [, b]) => (blocks(b) - blocks(a)) || (!!a.lowPriority - !!b.lowPriority) || (a.priority ?? Infinity) - (b.priority ?? Infinity) || (a.order ?? 999) - (b.order ?? 999) || String(a.ref || "").localeCompare(String(b.ref || ""), undefined, { numeric: true })); }
 
 const answersIn = new Set();   // people whose answers have arrived at least once
+// The store can confirm a save before it sends the answer back. In between, the page knew neither the draft nor the
+// answer: a note typed right after a pick was saved without it, and nothing said so (1 January 2027). So a saved answer
+// counts as the store's until it arrives, or for LANDED_MS, should another device have changed it at once.
+const LANDED_MS = 10000, landed = new Map();   // itemId -> {answer (null: cleared), at, back}
+let arrived = new Map();       // my answers as the store last sent them
+function withLanded() {
+  const map = new Map(arrived);
+  for (const [id, one] of landed) {
+    const s = map.get(id);
+    if (one.answer ? s && (s.at === one.at || (!one.back && msOf(s.at) > msOf(one.at))) : !s || msOf(s.at) > msOf(one.at)) landed.delete(id);
+    else if (one.answer) map.set(id, one.answer); else map.delete(id);
+  }
+  return map;
+}
+function saveLanded(id, { choice = "", choiceLabel = "", note = "", at, back }) {
+  const one = { answer: choice || String(note).trim() ? { choice, choiceLabel, note, at } : null, at, back };
+  landed.set(id, one); answers.set(me, withLanded());
+  setTimeout(() => { if (landed.get(id) === one) { landed.delete(id); answers.set(me, withLanded()); render(); } }, LANDED_MS);
+}
 function subscribeAnswers(uid) {
   if (!db || !uid || answerSubs.has(uid)) return;
   answers.set(uid, answers.get(uid) || new Map());
   const off = db.collection("people/" + uid + "/answers").onSnapshot((snap) => {
-    const map = new Map(); for (const d of snap.docs) map.set(d.id, d.data());
+    let map = new Map(); for (const d of snap.docs) map.set(d.id, d.data());
+    if (uid === me) { arrived = map; map = withLanded(); }
     answers.set(uid, map); answersIn.add(uid);
     if (uid === me) reconcileDrafts(map);
     render(); refreshNames();
@@ -911,7 +931,7 @@ async function saveNow(id, body, fromDraft) {
   try {
     if (!body.choice && !String(body.note || "").trim()) await queueWrite(() => db.doc("people/" + me + "/answers/" + id).delete());
     else await queueWrite(() => db.doc("people/" + me + "/answers/" + id).set({ choice: body.choice || "", choiceLabel: body.choiceLabel || "", note: body.note || "", at: body.at }));
-    dropDraft(id, body);      // saved: the store has it now, unless something newer was typed meanwhile
+    saveLanded(id, body); dropDraft(id, body);      // saved: the store has it now, unless something newer was typed meanwhile
     if (!people.has(me) || !people.get(me).lastAnswerAt) await touchPerson();
     const saved = $("saved-" + id); if (saved) { saved.textContent = "Saved " + when(body.at); saved.classList.remove("is-error"); }
     retries.delete(id);

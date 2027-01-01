@@ -1514,6 +1514,25 @@ class PageTest(unittest.TestCase):
         self.assertFalse(p.locator(".play-bar .stamp").is_visible(), "a phone has no F11")
         self.assertTrue(p.locator(".play-bar button").is_visible())
 
+    def test_a_note_typed_before_the_store_sends_the_pick_back_keeps_it(self):
+        # The store confirmed the save 0.4 s before the page's own listener heard of it. Typed in between, the note was
+        # saved without the pick, and nothing said so.
+        late = "window.__mockSubDelay = {'people/u_owner/answers': 400};"
+        p = self.open(); p.evaluate("() => { " + late + " }")
+        p.click("#item-g2 .opt[data-key=b]"); p.wait_for_function("drafts.size === 0")
+        self.assertEqual(p.get_attribute("#item-g2 .opt[data-key=b]", "aria-checked"), "true")
+        p.locator("#note-g2").fill("As in the plan."); p.locator("#note-g2").blur()
+        p.wait_for_function("(window.__mock.get('people/u_owner/answers/g2') || {}).note === 'As in the plan.'")
+        self.assertEqual(self.store("people/u_owner/answers/g2")["choice"], "b")
+        p.wait_for_function("drafts.size === 0"); self.press("Clear my answer"); p.wait_for_function("drafts.size === 0 && !window.__mock.get('people/u_owner/answers/g2')")
+        self.assertEqual(p.get_attribute("#item-g2 .opt[data-key=b]", "aria-checked"), "false", "nor does a cleared answer come back for a moment")
+        p.wait_for_timeout(900); self.assertEqual(p.evaluate("landed.size"), 0, "what has arrived is the store's again")
+        # Changed on another device before the page heard of its own save: the store wins once it has had its time.
+        p.evaluate("() => { window.__mockSubDelay = {'people/u_owner/answers': 0}; }"); p.clock.install()
+        p.evaluate("""() => { answers.set(me, new Map()); arrived = new Map(); saveLanded('g1', {choice: 'a', at: new Date().toISOString()}); render(); }""")
+        self.assertEqual(p.get_attribute("#item-g1 .opt[data-key=a]", "aria-checked"), "true")
+        p.clock.fast_forward(11000); self.assertEqual(p.get_attribute("#item-g1 .opt[data-key=a]", "aria-checked"), "false")
+
     # ---- the board ----
     def board(self, data=None, **kw):
         p = self.open(data, **kw); p.click("#viewBtn"); self.settle(); return p
