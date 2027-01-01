@@ -256,6 +256,50 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
    pixels (the review, 22 December 2026). There Anything else stays at the end of the page, and the count in words
    goes, the bar showing it already. */
 @media (max-height: 46rem) { #free-section { position: static; } .plabel { display: none; } }
+/* The board (O39, 1 January 2027): the same questions as small cards in columns by where they stand. A card opens the whole
+   question, the list's own, in a panel at the side. The page scrolls, not the columns: a host may size this frame to the page. */
+.board-tools { display: flex; flex-wrap: wrap; gap: .5rem .9rem; align-items: center; }
+.board-tools input { flex: 0 1 16rem; min-width: 0; min-height: 2.25rem; font: inherit; font-size: 1rem; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: .3rem .6rem; }
+.tabs { display: none; gap: .4rem; overflow-x: auto; scrollbar-width: none; }
+.tabs button { flex: none; min-height: 2.75rem; border-radius: 999px; }
+.tabs button[aria-current="true"] { background: var(--ink); border-color: var(--ink); color: var(--bg); }
+.board { display: grid; grid-template-columns: minmax(17rem, 1.45fr) minmax(15rem, 1.1fr) minmax(14rem, 1fr) minmax(12rem, .8fr) minmax(13rem, .9fr); gap: .7rem; overflow-x: auto; }
+.lane { background: color-mix(in srgb, var(--line) 42%, var(--bg)); border-radius: 10px; padding: .7rem .6rem .8rem; min-width: 0; display: grid; gap: .6rem; align-content: start; }
+.lane.has-unsent { background: var(--rec-soft); }
+.lane.is-drop { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.lane h2 { font-size: 1.02rem; padding: 0 .25rem; } .lane h2 .count { font-family: var(--font-mono); font-size: .85rem; color: var(--muted); font-weight: 400; margin-left: .35rem; }
+.tiles { display: grid; gap: .6rem; min-width: 0; }
+.tiles .blurb { padding: 0 .25rem; } .tiles .blurb.sub { font-weight: 600; margin-top: .3rem; }
+.tile { position: relative; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: .65rem .75rem; display: grid; gap: .35rem; min-width: 0; overflow-wrap: anywhere; }
+.tile:hover { border-color: var(--accent); } .tile[draggable="true"] { cursor: grab; } .tile.is-dragged { opacity: .45; }
+.tile.not-mine { --accent: var(--rec); --accent-soft: var(--rec-soft); border-color: var(--rec-line); }
+.tile.not-mine .chip.for { background: var(--rec); color: var(--accent-ink); font-weight: 700; }
+.tile-head { display: flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: baseline; }
+.tile h3 { font-size: .98rem; }
+.tile-open { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: left; }
+.tile-open::after { content: ""; position: absolute; inset: 0; border-radius: 8px; }
+.tile-open:focus-visible { outline: 0; } .tile-open:focus-visible::after { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tile-why, .tile-said { font-size: .87rem; color: var(--muted); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+.tile-said { color: var(--ink); }
+.tile-act { display: flex; gap: .6rem; align-items: center; justify-content: space-between; border-top: 1px solid var(--line); padding-top: .45rem; margin-top: .1rem; font-size: .87rem; }
+.tile-act > span { min-width: 0; } .tile-act .badge { display: table; margin: 0 0 .1rem; }
+.tile-act button { position: relative; z-index: 1; flex: none; min-height: 2.25rem; border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.wrap.is-board { max-width: 100rem; }
+.is-board :is(#section-person, #section-urgent, #section-open, #section-standing, #section-waiting, #done-section, #expandAll, #collapseAll) { display: none; }
+.is-board :is(#free-section > *, #feed-section, #section-panels, .footer) { max-width: 52rem; }
+.card-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(44rem, 100%); max-width: none; height: 100%; max-height: none; padding: 0; border: 0; background: var(--bg); color: var(--ink); box-shadow: -8px 0 32px rgb(0 0 0 / .3); }
+.card-panel[open] { display: flex; flex-direction: column; } .card-panel::backdrop { background: rgb(8 16 12 / .4); }
+.card-top, .card-foot { flex: none; display: flex; gap: .8rem; align-items: center; justify-content: space-between; padding: .5rem 1rem; font-size: .88rem; color: var(--muted); }
+.card-top { border-bottom: 1px solid var(--line); } .card-foot { border-top: 1px solid var(--line); }
+.card-panel :is(.card-top, .card-foot) button { min-height: 2.5rem; min-width: 0; overflow-wrap: anywhere; }
+.card-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 1rem; } .card-body:focus { outline: 0; }
+.card-body button.fold { display: none; } .card-body .item-head h3 { cursor: auto; font-size: 1.25rem; }
+@media (max-width: 44rem) {
+  .tabs { display: flex; }
+  .board { display: flex; align-items: flex-start; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
+  .lane { flex: 0 0 100%; scroll-snap-align: start; } .lane h2 { display: none; }
+}
+@media (pointer: coarse) { .tile-act button { min-height: 2.75rem; } }
 /* Buttons a finger can hit: "Clear my answer" and its kind were 20 pixels tall on a phone. */
 @media (pointer: coarse) { button.link { min-height: 2.25rem; padding-inline: .35rem; } button.fold { width: 2.25rem; height: 2.25rem; } }
 @media (prefers-reduced-motion: reduce) { .fill, .item.flash, .feed li.flash, button.fold::before { transition: none; } }
@@ -273,7 +317,7 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
   </header>
 
   <div class="bar" id="bar">
-    <div class="progress"><div class="track"><div class="fill" id="fill"></div></div><div class="prow"><div class="plabel" id="plabel">0 of 0 answered</div><span class="folds"><button type="button" class="link" id="expandAll">Expand all</button><button type="button" class="link" id="collapseAll">Collapse all</button></span></div></div>
+    <div class="progress"><div class="track"><div class="fill" id="fill"></div></div><div class="prow"><div class="plabel" id="plabel">0 of 0 answered</div><span class="folds"><button type="button" class="link" id="expandAll">Expand all</button><button type="button" class="link" id="collapseAll">Collapse all</button><button type="button" class="link" id="viewBtn">Board view</button></span></div></div>
     <button type="button" class="primary" id="submitBtn" disabled>Submit answers</button>
     <button type="button" class="toggle" id="pingBtn" aria-pressed="false">Ping me on updates</button>
     <button type="button" id="copyBtn">Copy all answers</button>
@@ -309,6 +353,12 @@ html { scroll-padding-bottom: var(--free-h, 0px); }
   </footer>
   <textarea id="copyOut" hidden readonly aria-label="All answers as text"></textarea>
 </div>
+
+<dialog class="card-panel" id="card">
+  <div class="card-top"><span id="card-lane"></span><button type="button" id="card-close">Close</button></div>
+  <div class="card-body" id="card-body" tabindex="-1"></div>
+  <div class="card-foot" id="card-foot"></div>
+</dialog>
 
 <script>
 "use strict";
@@ -484,7 +534,7 @@ function said(text, key, quote) {
 // kept in their own browser only. Open questions start unfolded, done ones folded.
 let folds = {};                     // itemId -> true (folded) | false; "#feed" for For information
 try { folds = load("oq:folds") || {}; } catch (e) { folds = {}; }
-function isFolded(id, item) { return id in folds ? Boolean(folds[id]) : Boolean(item && item.status === "done"); }
+function isFolded(id, item) { if (id === cardId) return false; return id in folds ? Boolean(folds[id]) : Boolean(item && item.status === "done"); }
 function setFolds(changes) { Object.assign(folds, changes); store("oq:folds", folds); render(); }
 function foldAll(folded) {
   const changes = { "#feed": folded };
@@ -658,9 +708,11 @@ document.addEventListener("click", (event) => {
   if (!refEl(a)) return;
   if (byTouch(event)) togglePeek(a); else jump(a);
 });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.querySelector("aside.peek")) closePeek(true); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && document.querySelector("aside.peek")) { e.preventDefault(); closePeek(true); } });   // the preview, not the board's panel round it
 function jump(a, fromTop = a.getBoundingClientRect().top) {
   const target = refEl(a); if (!target) return;
+  if (boardOn && a.dataset.item) { openCard(a.dataset.item); return; }
+  closeCard();
   const fold = target.closest("details"); if (fold && !fold.open) fold.open = true;
   if (a.dataset.item && isFolded(a.dataset.item, items.get(a.dataset.item))) setFolds({ [a.dataset.item]: false });
   if (a.dataset.feed && folds["#feed"]) setFolds({ "#feed": false });
@@ -938,7 +990,7 @@ function itemView(id) {
   more.append(source);   // a source names where the evidence is: something to check, so it folds with it
   root.append(head, folded, priority, ask, reask, context, refby, order, opts, pick, meta, more, needs, steps, prompt, boxLabel, note, saved, readLine, others, history);
   v = { root, fold, folded, ref, title, chips, priority, ask, reask, context, refby, order, opts, pick, meta, more, moreBody, needs, steps, prompt, boxLabel, noteText, clear, note, saved, readLine, others, history, source, keys: {} };
-  const toggle = () => setFolds({ [id]: !isFolded(id, items.get(id)) });
+  const toggle = () => { if (id !== cardId) setFolds({ [id]: !isFolded(id, items.get(id)) }); };
   fold.addEventListener("click", toggle);
   title.addEventListener("click", (e) => { if (!(e.target instanceof Element && e.target.closest("a"))) toggle(); });
   note.addEventListener("input", () => noteChanged(id));
@@ -1018,6 +1070,7 @@ function rankView(root, id) {
   root.append(r.bar, r.search, r.list, r.heard);
   return r;
 }
+function scrollerOf(node) { return node.closest(".card-body") || window; }
 function rankAll(r) { return [...r.list.children].map((li) => r.rows.get(li.dataset.key)).filter(Boolean); }
 function rankOf(r, li) { return li ? r.rows.get(li.dataset.key) || null : null; }
 function rankNow(r) { return rankAll(r).map((row) => [row.key, row.weight]); }
@@ -1028,7 +1081,7 @@ function rankLoose(r) { const want = rankNodes(r, rankSorted(rankNow(r))); retur
 function rankSort(r, stay = r.list.querySelector("li:focus-within") || r.list.querySelector("li:hover"), list = rankNow(r)) {
   const from = stay ? stay.getBoundingClientRect().top : 0, active = document.activeElement;
   place(r.list, rankNodes(r, rankSorted(list)));
-  if (stay && stay.isConnected) scrollBy({ top: stay.getBoundingClientRect().top - from, behavior: "instant" });
+  if (stay && stay.isConnected) scrollerOf(stay).scrollBy({ top: stay.getBoundingClientRect().top - from, behavior: "instant" });
   if (r.list.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
   if (items.has(r.id)) rankMarks(r, items.get(r.id));
 }
@@ -1094,7 +1147,7 @@ function rankStep(r, row, way) {
   }
   if (row.weight === was) rankFit(r, row);   // among equal numbers the place alone would be lost at the next sort
   rankSave(r); rankTell(r, row);
-  scrollBy({ top: row.li.getBoundingClientRect().top - from, behavior: "instant" });   // the button stays under the pointer
+  scrollerOf(row.li).scrollBy({ top: row.li.getBoundingClientRect().top - from, behavior: "instant" });   // the button stays under the pointer
   const b = way < 0 ? row.up : row.down; (b.disabled ? (way < 0 ? row.down : row.up) : b).focus({ preventScroll: true });
 }
 // A number above the top row's settles one above it, so numbers don't run away.
@@ -1155,7 +1208,7 @@ function rankDrag(r, row) {
       const up = rankNext(li, -1), down = rankNext(li, 1), top = li.offsetTop, dy = m.clientY - from;
       if (up && dy < -(up.offsetHeight / 2 + 4)) up.before(li); else if (down && dy > down.offsetHeight / 2 + 4) down.after(li);
       from += li.offsetTop - top; li.style.transform = "translateY(" + (m.clientY - from) + "px)";
-      if (m.clientY < 70) scrollBy(0, -12); else if (m.clientY > innerHeight - 70) scrollBy(0, 12);
+      if (m.clientY < 70) scrollerOf(li).scrollBy(0, -12); else if (m.clientY > innerHeight - 70) scrollerOf(li).scrollBy(0, 12);
     };
     const end = (m) => {
       if (m.pointerId !== e.pointerId) return;
@@ -1178,7 +1231,7 @@ function rankRow(r, key) {
   row.box.addEventListener("change", () => rankTyped(r, row));
   row.box.addEventListener("keydown", (e) => {
     if (e.key === "Enter") { e.preventDefault(); rankTyped(r, row); row.box.select(); }
-    else if (e.key === "Escape") { row.box.value = row.weight; row.box.select(); }
+    else if (e.key === "Escape") { e.preventDefault(); row.box.value = row.weight; row.box.select(); }
     else if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); rankTurn(r, row, e.key === "ArrowUp" ? 1 : -1); row.box.select(); }
   });
   rankWheel(r, row);
@@ -1508,7 +1561,7 @@ const SECTIONS = [
 ];
 const sectionViews = new Map();
 function buildSections() {
-  const main = $("queue"); main.replaceChildren();
+  const main = $("queue"); main.replaceChildren(buildBoard());
   for (const s of SECTIONS) {
     const root = el("section", "section"); root.id = "section-" + s.key;
     if (s.key !== "panels") {
@@ -1570,21 +1623,188 @@ function renderNow() {
   for (const [key, list] of Object.entries(placed)) {
     const view = sectionViews.get(key);
     const nodes = list.map(([id, it]) => updateItem(id, it, key === "waiting" || key === "standing" ? 0 : ranks.get(id), open.length));
-    place(view.list, nodes);
+    place(view.list, nodes.filter((n) => n !== inPanel()));
     view.count.textContent = String(list.length);
     view.root.hidden = key === "open" ? open.length > 0 && list.length === 0 : list.length === 0;
   }
   // Newest first, as For information: `order` is the time a question was closed.
   const doneList = all.filter(([, it]) => sectionOf(it) === "done").sort(([, a], [, b]) => (Number(b.order) || 0) - (Number(a.order) || 0));
-  place($("done-list"), doneList.map(([id, it]) => updateItem(id, it, 0, 0)));
+  place($("done-list"), doneList.map(([id, it]) => updateItem(id, it, 0, 0)).filter((n) => n !== inPanel()));
   $("done-summary").textContent = "Done (" + doneList.length + ")";
   $("done-section").hidden = !doneList.length;
   for (const [id, v] of views) if (!items.has(id)) { v.root.remove(); views.delete(id); }
   sectionViews.get("open").title.textContent = person.length || urgent.length ? "Other open questions" : "Open questions";
   if (!open.length) sectionViews.get("open").list.replaceChildren(el("p", "blurb", "Nothing is open right now. New questions appear here as they're added."));
-  renderPanels();
+  renderPanels(); renderCard(); if (boardOn) renderBoard(all, doneList);
   renderFree(); renderFeed(); paintFeedFold(); renderTally(open); renderSubmit(); renderBulk(open);
   for (const node of [$("lede"), $("feed-list"), $("others-anything-else"), sectionViews.get("panels").list]) { linkRefs(node); localTimes(node); }
+}
+
+// ---- the board -----------------------------------------------------------------
+// A second view of the same questions, kept in this browser as the folds are (O39: "Build it as a second view, next to the
+// list"). Its cards only point at the list's: an opened one is the list's own card, moved into the panel, so everything a
+// question can do works there and is written once.
+const LANES = [["you", "Your move"], ["ready", "Ready to send"], ["claude", "Claude’s move"], ["later", "Scheduled"], ["done", "Done"]];
+const LANE_EMPTY = { you: "Nothing needs you right now. New questions land here, the most urgent at the top.", ready: "Your answers wait here until you press Submit.",
+  claude: "Nothing you sent is waiting for Claude.", later: "Nothing is scheduled.", done: "Nothing is done yet." };
+const DONE_SHOWN = 8;
+let boardOn = load("oq:view") === "board", cardId = null, doneAll = false, dragged = null;
+const lanes = new Map(), tiles = new Map();   // lane -> its nodes; itemId -> {root, open, sig, lane}
+const takenBack = new Map();        // itemId -> the answer taken back on its card, until there's another
+const finePointer = matchMedia("(pointer: fine)");
+// Where a question stands for this viewer.
+function laneOf(id, item) {
+  const s = sectionOf(item);
+  if (s === "done") return "done";
+  if (me && isUnsent(id)) return "ready";
+  if (s === "waiting") return "later";
+  // An answer just taken back is still in the store for a moment: it doesn't send the card to Claude on its way back.
+  return !forMe(item) || currentAnswers(item, id).some(([uid]) => decides(item, uid) && !(uid === me && drafts.has(id))) ? "claude" : "you";
+}
+function buildBoard() {
+  const root = el("section", "section"), tools = el("div", "board-tools"), find = el("input"), tabs = el("nav", "tabs"), board = el("div", "board");
+  root.id = "section-board"; root.setAttribute("aria-label", "Board"); board.id = "board"; tabs.setAttribute("aria-label", "Columns");
+  find.type = "search"; find.id = "boardFind"; find.placeholder = "Find a card"; find.setAttribute("aria-label", "Find a card, by words or its number"); find.addEventListener("input", render);
+  tools.append(find);
+  for (const [key, name] of LANES) {
+    const lane = el("section", "lane"), h = el("h2", "", name), count = el("span", "count"), list = el("div", "tiles"), tab = el("button", "", name), n = el("span", "count");
+    lane.dataset.lane = key; lane.setAttribute("aria-label", name); h.append(count); lane.append(h, list); board.append(lane);
+    tab.type = "button"; tab.append(" ", n); tab.addEventListener("click", () => board.scrollTo({ left: lane.offsetLeft - board.firstChild.offsetLeft, behavior: "smooth" })); tabs.append(tab);
+    lanes.set(key, { lane, count, list, tab, n, empty: el("p", "blurb", LANE_EMPTY[key]), subs: {} });
+  }
+  board.addEventListener("scroll", fitBoardSoon, { passive: true });
+  // Dropped on Ready to send, a card takes its recommended answer; dropped back, the answer is taken back.
+  const goes = (e) => { const to = e.target instanceof Element && e.target.closest(".lane"), from = dragged && tiles.get(dragged)?.lane, key = to && to.dataset.lane; return (from === "you" && key === "ready") || (from === "ready" && key === "you") ? to : null; };
+  const mark = (to) => { for (const { lane } of lanes.values()) lane.classList.toggle("is-drop", lane === to); };
+  board.addEventListener("dragstart", (e) => { const t = e.target instanceof Element && e.target.closest(".tile"); if (!t) return; dragged = t.dataset.id; t.classList.add("is-dragged"); e.dataTransfer.setData("text/plain", dragged); e.dataTransfer.effectAllowed = "move"; });
+  board.addEventListener("dragover", (e) => { const to = goes(e); if (to) e.preventDefault(); mark(to); });
+  board.addEventListener("drop", (e) => { const to = goes(e), id = dragged; if (!to) return; e.preventDefault(); if (to.dataset.lane === "ready") pickBest(id); else takeBack(id); });
+  board.addEventListener("dragend", () => { const t = tiles.get(dragged); if (t) t.root.classList.remove("is-dragged"); dragged = null; mark(null); });
+  root.append(tools, tabs, board); root.hidden = !boardOn;
+  return root;
+}
+function canAnswer(item) { return Boolean(db) && Boolean(me) && !readOnly && ["open", "standing"].includes(sectionOf(item)); }
+function bestOf(item) { return item.group !== "yours" && forMe(item) && canAnswer(item) ? records(item.choices).find((c) => c.primary) : undefined; }
+function pickBest(id) { const c = items.has(id) && !isUnsent(id) && bestOf(items.get(id)); if (c) choose(id, c); }
+function takeBack(id) {
+  const a = myAnswer(id); if (!a || !canAnswer(items.get(id))) return;
+  takenBack.set(id, { choice: a.choice || "", choiceLabel: a.choiceLabel || "", note: a.note || "" });
+  views.get(id).clear.click();
+}
+function tileOf(id, item, lane) {
+  let t = tiles.get(id);
+  if (!t) {
+    t = { root: el("article", "tile"), open: el("button", "tile-open") }; t.root.dataset.id = id; t.open.type = "button";
+    t.open.addEventListener("click", () => openCard(id)); tiles.set(id, t);
+  }
+  if (lane === "ready" || lane === "done") takenBack.delete(id);
+  const sig = JSON.stringify([lane, views.get(id).sig, takenBack.has(id), waitsForClaude(id), finePointer.matches]);
+  if (t.sig === sig) return t;
+  t.sig = sig; t.lane = lane;
+  const head = el("div", "tile-head"), h = el("h3"), best = lane === "you" ? bestOf(item) : undefined, chip = (cls, text) => head.append(el("span", "chip" + cls, text));
+  const back = lane === "ready" && !hasRank(item) && canAnswer(item);
+  t.root.classList.toggle("not-mine", !forMe(item)); t.root.draggable = finePointer.matches && Boolean(best || back);
+  head.append(el("span", "ref", item.ref || ""));
+  if (blocks(item)) chip(" blocking", "Blocking");
+  if (item.group === "yours" && lane !== "done") chip("", kinds().yours);
+  if (item.for && lane !== "done") chip(" for", forLabel(item));
+  if (item.due && lane !== "done") chip(" due", item.due);
+  if (strayStatus.has(id)) chip(" low", "Stored as “" + strayStatus.get(id) + "”");
+  t.open.replaceChildren(); withCode(t.open, item.title || item.ask || item.ref || "Question"); h.append(t.open); t.root.replaceChildren(head, h);
+  const why = blocks(item) ? item.blocking : item.priorityReason, line = foldSummary(id, item);
+  if (lane === "you" && why) t.root.append(withCode(el("p", "tile-why"), why));
+  if (line !== "Not answered yet." && lane !== "later") t.root.append(withCode(el("p", "tile-said"), line));
+  if (lane === "done" && closedAt(item)) t.root.append(el("span", "stamp", when(closedAt(item))));
+  const act = (left, text, label, run) => { const row = el("div", "tile-act"), b = el("button", "", text); b.type = "button"; b.setAttribute("aria-label", label); b.addEventListener("click", run); row.append(left, b); t.root.append(row); };
+  const name = item.ref || item.title || "this question";
+  if (takenBack.has(id)) act(el("span", "", "Answer taken back"), "Undo", "Undo taking back the answer to " + name, () => { saveMine(id, { ...takenBack.get(id), at: answerStamp(id) }); });
+  else if (best) { const left = el("span"); left.append(el("span", "badge", "Recommended")); act(withCode(left, best.label), "Pick", "Pick “" + best.label + "” for " + name, () => pickBest(id)); }
+  if (back) act(el("span", "", "Not sent yet"), "Take back", "Take back the answer to " + name, () => takeBack(id));
+  return t;
+}
+function renderBoard(all, doneList) {
+  const at = document.activeElement instanceof Element ? document.activeElement.closest(".tile") : null, still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const words = $("boardFind").value.trim().toLowerCase().split(/\s+/).filter(Boolean), from = new Map(), got = new Map(LANES.map(([key]) => [key, []]));
+  for (const [id, it] of [...all.filter(([, it]) => sectionOf(it) !== "done"), ...doneList]) got.get(laneOf(id, it)).push([id, it]);
+  const found = ([id, it]) => { if (!words.length) return true; const mine = myAnswer(id), text = [it.ref, itemText(it), foldSummary(id, it), mine && mine.note].join(" ").toLowerCase(); return words.every((w) => text.includes(w)); };
+  for (const [key, view] of lanes) {
+    const list = got.get(key), shown = list.filter(found), cut = key === "done" && !doneAll && !words.length ? shown.slice(0, DONE_SHOWN) : shown, nodes = [], parts = new Map();
+    for (const [id, it] of cut) {
+      const was = tiles.get(id); if (was && was.lane !== key && was.root.isConnected && !still) from.set(id, was.root.getBoundingClientRect());
+      const part = key === "you" ? (it.standing === true ? "Always here" : it.lowPriority ? "Can wait" : "") : key === "claude" && !waitsForClaude(id) ? "Waiting for someone else" : "";
+      if (!parts.has(part)) parts.set(part, []); parts.get(part).push(tileOf(id, it, key).root);
+    }
+    for (const part of ["", "Can wait", "Always here", "Waiting for someone else"]) if (parts.has(part)) { if (part) nodes.push(view.subs[part] = view.subs[part] || el("p", "blurb sub", part)); nodes.push(...parts.get(part)); }
+    view.empty.textContent = words.length && list.length ? "No card here matches." : LANE_EMPTY[key]; if (!shown.length) nodes.push(view.empty);
+    if (cut.length < shown.length) { view.all = view.all || (() => { const b = el("button"); b.type = "button"; b.addEventListener("click", () => { doneAll = true; render(); }); return b; })(); view.all.textContent = "Show all " + shown.length; nodes.push(view.all); }
+    if (key === "ready") {
+      const free = Boolean(me) && isUnsent(FREE_ID); view.free = view.free || el("p", "blurb", "Your note under Anything else goes with them.");
+      if (free && shown.length) nodes.push(view.free); view.lane.classList.toggle("has-unsent", list.length > 0);
+    }
+    place(view.list, nodes); view.count.textContent = view.n.textContent = String(list.length);
+  }
+  for (const id of tiles.keys()) if (!items.has(id)) tiles.delete(id);
+  // A card that changed columns is seen to go there.
+  for (const [id, was] of from) { const root = tiles.get(id).root, is = root.getBoundingClientRect(); if (is.width) root.animate([{ transform: "translate(" + (was.left - is.left) + "px," + (was.top - is.top) + "px)", zIndex: 2 }, { transform: "none", zIndex: 2 }], { duration: 260, easing: "ease-out" }); }
+  if (at && at.isConnected && !at.contains(document.activeElement)) at.querySelector(".tile-open").focus({ preventScroll: true });
+  fitBoardSoon();
+}
+// On a phone one column shows at a time: the board is as tall as that one, so a short column has no empty page under it.
+let fitFrame = 0;
+function fitBoardSoon() { if (!fitFrame) fitFrame = requestAnimationFrame(fitBoard); }
+function fitBoard() {
+  fitFrame = 0; const board = $("board"); if (!board || !boardOn) return;
+  const all = [...lanes.values()], narrow = getComputedStyle(board).display === "flex", x = board.scrollLeft + board.firstChild.offsetLeft;
+  const now = all.reduce((a, b) => Math.abs(b.lane.offsetLeft - x) < Math.abs(a.lane.offsetLeft - x) ? b : a);
+  board.style.height = narrow ? now.lane.offsetHeight + "px" : "";
+  for (const v of all) { const on = String(v === now); if (v.tab.getAttribute("aria-current") !== on) { v.tab.setAttribute("aria-current", on); if (narrow && v === now) { const bar = v.tab.parentElement; bar.scrollTo({ left: v.tab.offsetLeft - bar.offsetLeft - 40, behavior: "smooth" }); } } }
+}
+addEventListener("resize", fitBoardSoon);
+
+// The panel a card opens in.
+function inPanel() { return cardId && views.has(cardId) ? views.get(cardId).root : null; }
+function stopPlaying(root) { for (const b of root.querySelectorAll("[data-play]")) if (players.has(b)) b.click(); }   // moved or hidden, a build starts again, unseen
+function openCard(id) {
+  if (!items.has(id) || id === cardId) return;
+  const panel = $("card"), tile = tiles.get(id), old = inPanel();
+  if (old) { closePeek(false); stopPlaying(old); if (old.contains(document.activeElement)) document.activeElement.blur(); }
+  cardId = id; render();
+  // Where the host makes this frame as tall as the page, the window's height is thousands of pixels: the panel opens by its card.
+  const tall = innerHeight > screen.height * 1.2, from = tile && tile.root.isConnected ? tile.root.getBoundingClientRect().top : 0;
+  if (!panel.open) { Object.assign(panel.style, tall ? { top: Math.max(0, Math.min(from, innerHeight - screen.height)) + "px", bottom: "auto", height: Math.round(screen.height * .85) + "px" } : { top: "", bottom: "", height: "" }); panel.showModal(); }
+  $("card-body").scrollTop = 0; $("card-body").focus({ preventScroll: true });
+  const r = views.get(id).rank; if (r) for (const row of rankAll(r)) rankGrow(row.own);   // hidden, its notes had no height to take
+}
+function closeCard() { if ($("card").open) $("card").close(); }
+function cardClosed() {
+  const root = inPanel(), id = cardId; if (!id) return;
+  closePeek(false); if (root) { stopPlaying(root); if (root.contains(document.activeElement)) document.activeElement.blur(); }
+  cardId = null; render();
+  const t = tiles.get(id); if (boardOn && t && t.root.isConnected) t.open.focus({ preventScroll: true });
+}
+function renderCard() {
+  const root = inPanel(); if (!cardId) return;
+  if (!root || !items.has(cardId)) { cardId = null; $("card-body").replaceChildren(); closeCard(); return; }
+  place($("card-body"), [root]);
+  const item = items.get(cardId), lane = laneOf(cardId, item), ids = sorted().map(([id]) => id), i = ids.indexOf(cardId);
+  $("card").setAttribute("aria-label", [item.ref, item.title].filter(Boolean).join(" ")); $("card-lane").textContent = LANES.find(([key]) => key === lane)[1];
+  const next = [...ids.slice(i + 1), ...ids.slice(0, i)].find((id) => !items.get(id).standing && laneOf(id, items.get(id)) === "you"), foot = $("card-foot");
+  foot.hidden = lane !== "you" && lane !== "ready"; if (foot.hidden) return;
+  if (!foot.childElementCount) { const b = el("button"); b.type = "button"; b.addEventListener("click", () => { if (b.dataset.next) openCard(b.dataset.next); else closeCard(); }); foot.append(el("span"), b); }
+  const [say, go] = foot.children;
+  say.textContent = lane === "ready" ? "Ready to send." : canAnswer(item) ? "Your answer saves as you go." : "";
+  go.dataset.next = next || ""; go.className = lane === "ready" ? "primary" : "";
+  go.textContent = next ? (lane === "ready" ? "Next: " : "Skip to ") + clip(String(items.get(next).title || items.get(next).ref || "the next question"), 48) : "Back to the board";
+}
+function setView(on) {
+  closeCard(); boardOn = on; store("oq:view", on ? "board" : undefined);
+  if (on) for (const v of views.values()) stopPlaying(v.root);
+  paintView(); render(); fitBoardSoon(); placeFreeSoon();
+}
+function paintView() {
+  document.querySelector(".wrap").classList.toggle("is-board", boardOn);
+  $("viewBtn").textContent = boardOn ? "List view" : "Board view";
+  if ($("section-board")) $("section-board").hidden = !boardOn;
 }
 
 // Waiting for Claude only once submitted: Claude takes in an answer when its writer has pressed Submit after it, and the
@@ -1611,6 +1831,7 @@ function renderTally(open) {
 
 function renderBulk(open) {
   const b = $("bulkBtn"); if (!b) return;
+  const spot = boardOn ? $("boardFind").parentElement : $("section-open").querySelector(".section-head"); if (b.parentElement !== spot) spot.append(b);
   const bulk = isObj(config.bulk) && config.bulk.kind ? config.bulk : null;
   const list = bulk ? open.filter(([id, it]) => it.group === bulk.kind && !isAnswered(id) && records(it.choices).some((c) => c.primary)) : [];
   b.hidden = list.length < 2; b.disabled = !db || !me || readOnly;
@@ -1707,15 +1928,12 @@ function pendingSubmit(uid) {
 // This viewer's answers not sent yet: Claude reads an answer once its writer has pressed Submit after it, so with any of
 // these the button must not read "Submit again", as if they had gone. As the tally counts them: an answer to the question
 // as it's asked now, and one picked or typed whose save hasn't landed, or failed.
-function unsentAnswers() {
-  const p = people.get(me), at = p && realTime(p.submittedAt); let n = 0;
-  for (const id of new Set([...(answers.get(me) || new Map()).keys(), ...drafts.keys()])) {
-    const a = myAnswer(id), item = items.get(id);
-    if (id === FREE_ID ? !String((a && a.note) || "").trim() : !item || sectionOf(item) === "done" || !isCurrent(item, a) || !hasContent(item, a)) continue;
-    const saved = realTime(a.at);
-    if (a === drafts.get(id) || (saved && !(at && saved <= at))) n++;
-  }
-  return n;
+function unsentAnswers() { return [...new Set([...(answers.get(me) || new Map()).keys(), ...drafts.keys()])].filter(isUnsent).length; }
+function isUnsent(id) {
+  const p = people.get(me), at = p && realTime(p.submittedAt), a = myAnswer(id), item = items.get(id);
+  if (id === FREE_ID ? !String((a && a.note) || "").trim() : !item || sectionOf(item) === "done" || !isCurrent(item, a) || !hasContent(item, a)) return false;
+  const saved = realTime(a.at);
+  return a === drafts.get(id) || Boolean(saved && !(at && saved <= at));
 }
 function renderSubmit() {
   const b = $("submitBtn"); b.disabled = !db || !me || readOnly || submitting;
@@ -2022,6 +2240,12 @@ async function start() {
   $("copyBtn").addEventListener("click", copyAll);
   $("expandAll").addEventListener("click", () => foldAll(false));
   $("collapseAll").addEventListener("click", () => foldAll(true));
+  paintView(); $("viewBtn").addEventListener("click", () => setView(!boardOn));
+  $("card-close").addEventListener("click", closeCard); $("card").addEventListener("close", cardClosed);
+  // Escape leaves a build that fills the window first: closing the panel would end the game.
+  $("card").addEventListener("cancel", (e) => { const full = $("card-body").querySelector(".play-frame.full .play-bar button"); if (full) { e.preventDefault(); full.click(); } });
+  let pressed = null;   // a press that began inside and ended outside (a row dragged, text selected) doesn't close it
+  $("card").addEventListener("pointerdown", (e) => { pressed = e.target; }); $("card").addEventListener("click", (e) => { if (e.target === $("card") && pressed === e.target) closeCard(); });
   for (const id of ["feedFold", "feedLabel"]) $(id).addEventListener("click", () => setFolds({ "#feed": !folds["#feed"] }));
   $("submitBtn").addEventListener("click", submitAnswers);
   addEventListener("pagehide", flushPending);

@@ -78,7 +78,7 @@ Plain-text fields render `backticks` as code and never as HTML. Everything a per
 
 ## The page, top to bottom
 
-Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "k answered, not yet submitted" before), status line, unsafe-flag warning. A sticky bar: progress with Expand all and Collapse all, Submit answers, Ping me on updates, Copy all answers, and who submitted when. Each question folds to its head and a one-line summary, For information folds as a whole, and folds are kept per viewer in their browser. Then:
+Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "k answered, not yet submitted" before), status line, unsafe-flag warning. A sticky bar: progress with Expand all, Collapse all and Board view, Submit answers, Ping me on updates, Copy all answers, and who submitted when. Each question folds to its head and a one-line summary, For information folds as a whole, and folds are kept per viewer in their browser. Then:
 
 - Needs you, in person
 - The three most urgent decisions
@@ -93,6 +93,20 @@ Title, tally ("Needs you: n", "m answered, waiting for Claude" once submitted, "
 Anything else stays at the bottom of the screen while the questions above it scroll, showing only its box; at its own place it shows all of it. On a screen under 46rem tall it doesn't stick.
 
 Answers save as typed: choices at once, notes 0.8 s after the last keystroke, on leaving the box, and on leaving the page. Typing is also kept in the browser until the store confirms it, so a reload or a republish loses nothing. A second click on a chosen option takes it back. A refused save turns the page read-only, with Copy all answers as the fallback.
+
+### The board
+
+Board view shows the same questions as cards in columns; List view goes back. Each viewer's choice is kept in their browser, and the list is the default. Nothing is stored differently, so there is nothing to write for it.
+
+| Column | What stands there, for this viewer |
+|---|---|
+| Your move | Open questions they decide and haven't answered: blocking first, then by priority, then "Can wait" (`lowPriority`) and "Always here" (`standing`) |
+| Ready to send | Their answers since their last Submit, as the Submit button counts them |
+| Claude's move | Submitted answers Claude hasn't taken in; under "Waiting for someone else", questions another person decides or has answered without submitting |
+| Scheduled | `waiting` |
+| Done | The newest 8, then Show all |
+
+A card shows the ref, chips, title, what waits (`blocking`, else `priorityReason`) and the Recommended option with Pick. Under Ready to send it has Take back. With a mouse, dragging between those two columns does the same. Opening a card moves the question's own card from the list into a panel at the side, so everything in it works as in the list. Panels, Anything else and For information stand below the board. On a phone one column shows at a time.
 
 ## A list to put in order
 

@@ -1514,6 +1514,166 @@ class PageTest(unittest.TestCase):
         self.assertFalse(p.locator(".play-bar .stamp").is_visible(), "a phone has no F11")
         self.assertTrue(p.locator(".play-bar button").is_visible())
 
+    # ---- the board ----
+    def board(self, data=None, **kw):
+        p = self.open(data, **kw); p.click("#viewBtn"); self.settle(); return p
+
+    def lane(self, key):
+        return self.page.locator(f"[data-lane={key}] .tile .ref").all_inner_texts()
+
+    def tile(self, ref):
+        return self.page.locator(f".tile[data-id={ref.lower()}]")
+
+    def open_tile(self, ref):
+        self.tile(ref).locator(".tile-open").click(); self.settle(); return self.page.locator("#card")
+
+    def test_the_board_sorts_cards_by_where_they_stand(self):
+        data = seed(); data["items/g3"]["lowPriority"] = True; data["items/g2"]["blocking"] = "The next build."
+        data["items/g9"], data["items/g10"] = decision("G9", 9, iso(60)), decision("G10", 10, iso(60))
+        data["people/u_owner"] = {"submittedAt": iso(20)}
+        data["people/u_owner/answers/g9"] = {"choice": "a", "note": "", "at": iso(30)}    # submitted
+        data["people/u_owner/answers/g10"] = {"choice": "b", "note": "Soon.", "at": iso(10)}   # not yet
+        p = self.open(data)
+        self.assertFalse(p.locator("#section-board").is_visible(), "the list is what everyone starts with")
+        p.click("#viewBtn"); self.settle()
+        want = {"you": ["G2", "G1", "G5", "G3"], "ready": ["G10"], "claude": ["G9", "G4"], "later": ["G6"], "done": ["G7"]}
+        self.assertEqual({k: self.lane(k) for k in want}, want)
+        self.assertEqual(p.locator("[data-lane=you] .sub, [data-lane=claude] .sub").all_inner_texts(), ["Can wait", "Waiting for someone else"])
+        self.assertIn("The next build.", self.tile("G2").inner_text())
+        self.assertIn("G10 option B “Soon.”", self.tile("G10").inner_text())
+        self.assertFalse(p.locator("#section-urgent").is_visible() or p.locator("#done-section").is_visible())
+        self.assertEqual(self.text("#submitBtn"), "Submit 1 new answer", "one card under Ready to send, one answer on the button")
+        p.reload(); self.view = p.main_frame; self.settle()
+        self.assertEqual(self.lane("ready"), ["G10"], "kept in this browser")
+        p.click("#viewBtn"); self.settle()
+        self.assertTrue(p.locator("#section-urgent").is_visible()); self.assertFalse(p.locator("#section-board").is_visible())
+
+    def test_a_card_is_picked_taken_back_and_submitted(self):
+        p = self.board()
+        self.page.get_by_role("button", name="Pick “G1 option A” for G1", exact=True).click(); self.settle()
+        self.assertEqual((self.lane("ready"), self.store("people/u_owner/answers/g1")["choice"]), (["G1"], "a"))
+        self.assertTrue(p.evaluate("document.activeElement.closest('.tile')?.dataset.id === 'g1'"), "the keyboard stays with the card")
+        card = self.open_tile("G2"); card.locator(".opt", has_text="G2 option B").click(); card.locator("textarea").fill("As in the plan."); p.click("#card-close"); self.settle()
+        self.assertEqual(self.lane("ready"), ["G1", "G2"])
+        p.evaluate("""() => { window.seen = new Set(); new MutationObserver(() => seen.add(document.querySelector('.tile[data-id=g2]')?.closest('.lane')?.dataset.lane))
+          .observe(document.getElementById('board'), {childList: true, subtree: true}); }""")
+        self.press("Take back the answer to G2"); self.settle()
+        self.assertEqual(p.evaluate("[...seen]"), ["you"], "straight back, not by way of Claude's move")
+        self.assertIsNone(self.store("people/u_owner/answers/g2")); self.assertIn("G2", self.lane("you"))
+        self.press("Undo taking back the answer to G2"); self.settle()
+        back = self.store("people/u_owner/answers/g2"); self.assertEqual((back["choice"], back["note"]), ("b", "As in the plan."), "its note too")
+        self.submit()
+        self.assertEqual((self.lane("ready"), self.lane("claude")), ([], ["G1", "G2", "G4"]))
+        self.assertEqual(p.locator("[data-lane=claude] .tile button:not(.tile-open)").count(), 0, "sent, it isn't taken back from here")
+        p.evaluate("""() => { const at = new Date().toISOString(); window.__mock.set('receipts/u_owner', {readAt: at});
+          for (const id of ['g1', 'g2']) window.__mock.set('items/' + id, {...window.__mock.get('items/' + id), status: 'done', takenAt: at, order: 1, outcome: 'Did it.'}); }"""); self.settle()
+        self.assertEqual(self.lane("done")[:2], ["G1", "G2"])
+
+    def test_a_card_dropped_on_ready_to_send_takes_the_recommended_answer(self):
+        p = self.board(width=1400)
+        drop = lambda ref, lane: (self.tile(ref).drag_to(p.locator(f"[data-lane={lane}]"), target_position={"x": 40, "y": 60}), self.settle())
+        drop("G1", "ready"); self.assertEqual(self.store("people/u_owner/answers/g1")["choice"], "a")
+        drop("G1", "done"); self.assertEqual(self.lane("ready"), ["G1"], "only these two columns take a card")
+        drop("G1", "you"); self.assertIsNone(self.store("people/u_owner/answers/g1"))
+        self.assertEqual(self.tile("G5").get_attribute("draggable"), "false", "a step has no answer to recommend")
+        self.assertEqual(self.tile("G4").locator("button:not(.tile-open)").count(), 0, "nor has one somebody else decides")
+
+    def test_the_whole_question_opens_in_a_panel(self):
+        data = seed(); data["items/g2"]["context"] = "<p>See G7.</p>"; data["items/g1"]["details"] = "<p>How it was measured.</p>"
+        p = self.board(data); p.evaluate("setFolds({ g1: true })")
+        card = self.open_tile("G1")
+        for want in ("What should G1 be?", "Heights run from", "Slower.", "MORE DETAIL"):
+            self.assertIn(want, card.inner_text(), "folded in the list, whole here")
+        card.locator("textarea").fill("Typed here"); p.keyboard.press("Escape"); self.settle()
+        self.assertFalse(card.is_visible()); self.assertEqual(self.store("people/u_owner/answers/g1")["note"], "Typed here", "closing saves it")
+        self.assertTrue(p.evaluate("document.activeElement === document.querySelector('.tile[data-id=g1] .tile-open')"), "back at its card")
+        self.assertTrue(p.evaluate("folds.g1"), "the list's fold stays")
+        card = self.open_tile("G2"); card.locator("a.qref", has_text="G7").click(); self.settle()
+        self.assertEqual(card.locator("#item-g7").count(), 1, "a link opens its question here")
+        self.assertEqual(p.locator("#card .item").count(), 1); self.assertEqual(p.locator("#item-g2").count(), 1, "the one before is back in the list")
+        p.mouse.click(20, 400); self.settle(); self.assertFalse(card.is_visible(), "a click beside it closes it")
+        self.open_tile("G2"); p.click("#card-foot button"); self.settle()
+        self.assertEqual(card.locator(".item .ref").first.inner_text(), "G3", "Skip goes down the column")
+        card.locator(".opt").first.click(); self.settle()
+        self.assertEqual(self.text("#card-foot span"), "Ready to send."); self.assertIn("Next: Plug in the phone", self.text("#card-foot"))
+        p.evaluate("db.doc('items/g3').delete()"); self.settle()
+        self.assertFalse(card.is_visible(), "a question that's gone closes")
+
+    def test_the_panel_stays_put_when_something_arrives(self):
+        p = self.board(); card = self.open_tile("G1"); box = card.locator("textarea"); box.click(); p.keyboard.type("Half a ")
+        p.evaluate("window.__mock.set('items/g0', {ref: 'G0', title: 'First', ask: 'Now?', status: 'open', priority: 0, askedAt: new Date().toISOString(), blocking: 'All of it.'})"); self.settle()
+        p.keyboard.type("note"); self.assertEqual(box.input_value(), "Half a note")
+        self.assertEqual(self.lane("you")[0], "G0"); self.assertEqual(card.locator("#item-g1").count(), 1)
+
+    def test_a_build_in_the_panel_stops_when_it_closes(self):
+        data = seed(); data["items/g1"]["context"] = '<p><button data-play="game/build.html">Play it</button></p>'
+        p = self.open(data); p.click("text=Play it"); self.assertEqual(p.locator(".play-frame").count(), 1)
+        p.click("#viewBtn"); self.settle(); self.assertEqual(p.locator(".play-frame").count(), 0, "nothing plays unseen in the hidden list")
+        self.open_tile("G1"); p.click("#card >> text=Play it"); p.evaluate("document.querySelector('.play-frame iframe').dataset.same = '1'")
+        p.evaluate("window.__mock.set('feed/f9', {at: new Date().toISOString(), html: 'News.'})"); self.settle()
+        self.assertEqual(p.locator("#card .play-frame iframe[data-same]").count(), 1, "news doesn't restart it")
+        p.evaluate("Element.prototype.requestFullscreen = () => Promise.reject(new TypeError('no')); 0"); self.press("Full screen"); self.settle()
+        box = p.locator("#card .play-frame").bounding_box(); self.assertEqual((box["x"], box["width"]), (0, 1000), "the whole window, not the panel's width")
+        p.evaluate("document.getElementById('card-body').focus()"); p.keyboard.press("Escape"); self.settle()
+        self.assertEqual(p.locator("#card .play-frame:not(.full) iframe[data-same]").count(), 1, "Escape leaves full screen, and the game goes on")
+        p.click("#card-close"); self.settle(); self.assertEqual(p.locator(".play-frame").count(), 0)
+        self.open_tile("G1"); self.assertIn("Play it", self.text("#card"), "ready to play again")
+
+    def test_a_list_to_order_works_in_the_panel(self):
+        rows = [(chr(65 + n), 300 - 10 * n) for n in range(20)]
+        p = self.board(self.lettered(*rows, standing=True), height=700)
+        self.assertIn("Always here", p.locator("[data-lane=you]").inner_text()); self.open_tile("G8")
+        up = p.get_by_role("button", name="Move Row P up", exact=True); up.scroll_into_view_if_needed(); at, page = up.bounding_box()["y"], p.evaluate("scrollY")
+        up.click(); self.settle()
+        self.assertLess(abs(up.bounding_box()["y"] - at), 2, "the button stays under the pointer"); self.assertEqual(p.evaluate("scrollY"), page)
+        self.assertEqual("".join(self.rows())[13:17], "NPO|"[:3] + "Q")
+        box = p.get_by_label("Weight of Row A", exact=True); box.click(); box.fill("7"); box.press("Escape")
+        self.assertTrue(p.locator("#card").is_visible(), "Escape puts the number back, and only that"); self.assertEqual(box.input_value(), "300")
+        p.click("#card-close"); self.settle(); self.assertEqual(self.lane("ready"), ["G8"])
+        self.assertEqual(self.tile("G8").locator("button:not(.tile-open)").count(), 0, "a whole order isn't taken back with one press")
+        self.submit(); self.assertIn("G8", self.lane("claude"))
+
+    def test_the_board_on_a_phone_shows_a_column_at_a_time(self):
+        data = seed()
+        for n in range(20, 34): data[f"items/g{n}"] = {**decision(f"G{n}", n, iso(300)), "status": "done", "takenAt": iso(100), "order": 1792390000 + n}
+        p = self.board(data, width=390, height=800, touch=True)
+        seen = lambda: [k for k in ("you", "ready", "claude", "later", "done") if (lambda b: -5 < b["x"] - 16 < 200)(p.locator(f"[data-lane={k}]").bounding_box())]
+        self.assertEqual(seen(), ["you"]); self.assertEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0)
+        p.locator(".tabs button", has_text="Scheduled").tap(); p.wait_for_function("document.querySelector('.tabs [aria-current=true]').textContent.startsWith('Scheduled')"); self.still(); p.wait_for_timeout(400)
+        self.assertEqual(seen(), ["later"])
+        self.assertLess(p.locator("#board").bounding_box()["height"], 200, "as tall as the column it shows")
+        p.locator(".tabs button", has_text="Done").tap(); p.wait_for_timeout(700)
+        self.assertEqual(len(self.lane("done")), 8); self.press("Show all 15"); self.settle(); self.assertEqual(len(self.lane("done")), 15)
+        for b in p.locator("[data-lane=you] .tile-act button, .tabs button").all():
+            self.assertGreaterEqual(b.bounding_box()["height"], 43)
+        p.locator(".tabs button", has_text="Your move").tap(); p.wait_for_timeout(700)
+        self.assertEqual(self.tile("G1").get_attribute("draggable"), "false", "a long press scrolls or selects, as anywhere")
+        self.tile("G1").locator(".tile-open").tap(); self.settle(); self.assertEqual(p.locator("#card").bounding_box()["width"], 390)
+
+    def test_the_board_finds_a_card(self):
+        data = seed()
+        for n in range(20, 34): data[f"items/g{n}"] = {**decision(f"G{n}", n, iso(300)), "status": "done", "takenAt": iso(100), "order": 1792390000 + n, "outcome": "The lighthouse is red." if n == 20 else "Done."}
+        p = self.board(data); p.fill("#boardFind", "lighthouse red"); self.settle()
+        self.assertEqual((self.lane("done"), self.lane("you")), (["G20"], []), "also one further down than Done shows")
+        self.assertIn("No card here matches.", self.text("[data-lane=you]")); self.assertTrue(p.evaluate("document.activeElement.id === 'boardFind'"))
+        p.fill("#boardFind", "g5"); self.settle(); self.assertEqual(self.lane("you"), ["G5"])
+
+    def test_the_board_in_a_frame_as_tall_as_the_page(self):
+        data = seed()
+        for n in range(10, 30): data[f"items/g{n}"] = decision(f"G{n}", n, iso(60))
+        p = self.open(data, height=700, url=self.host_url); v = self.view; v.click("#viewBtn"); self.settle(); p.wait_for_timeout(300)
+        tile = v.locator(".tile[data-id=g25] .tile-open"); tile.scroll_into_view_if_needed(); tile.click(); self.settle(); p.wait_for_timeout(200)
+        box = v.locator("#card").bounding_box()
+        self.assertLess(box["height"], 720); self.assertTrue(-50 < box["y"] < 700, f"it opens on the screen, not at the top of the page: {box}")
+
+    def test_the_board_for_a_collaborator_and_a_view_that_cant_save(self):
+        p = self.board(cfg={"me": "u_des", "isOwner": False})
+        self.assertIn("G4", self.lane("you")); self.assertIn("For you", self.tile("G4").inner_text())
+        self.ctx.close()
+        p = self.board(cfg={"me": None})
+        self.assertEqual(p.locator(".tile-act").count(), 0, "nothing to press where nothing can be saved")
+        self.assertIn("What should G1 be?", self.open_tile("G1").inner_text())
+
     def test_buttons_work_wherever_claude_writes_them(self):
         """A Play or Download button under For information showed, and a click did nothing and said nothing: the owner's
         "The video buttons under For information don't work" (the god game's queue, 23 December 2026)."""
