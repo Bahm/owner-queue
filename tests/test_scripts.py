@@ -798,6 +798,14 @@ class QueueScript(unittest.TestCase):
         r = self.run_q("config", "t", "--undelegate", "--version", "3")
         self.assertNotIn("delegated", json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8")))
 
+    def test_a_new_queue_opens_as_the_board(self):
+        self.init(); state = self.tmp / "owner-queue/t/state.json"; read = lambda: json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual(read()["config"]["view"], "board")
+        r = self.run_q("config", "t", "--view", "list"); self.assertEqual(json.loads(Path(self.writes(r)[0]["file_path"]).read_text(encoding="utf-8"))["view"], "list")
+        self.assertNotIn("WARNING", self.run_q("config", "t", "--view", "board").stdout)
+        old = read(); old["pageFeatures"] = {old["publishedTemplate"]: ["rank"]}; state.write_text(json.dumps(old), encoding="utf-8")
+        self.assertIn("predates `--view`", self.run_q("config", "t", "--view", "board").stdout)
+
     def test_one_panel_can_have_a_link(self):
         self.init(); panels = self.tmp / "panels.json"
         def ask(ok, *list_):

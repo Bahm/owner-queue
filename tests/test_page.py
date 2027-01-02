@@ -1856,6 +1856,15 @@ class PageTest(unittest.TestCase):
         self.assertTrue(card.locator("h3").is_visible()); self.assertEqual(p.evaluate("getComputedStyle(document.querySelector('#card .ask')).fontSize"), "16px", "one that runs on isn't a headline")
         p.click("#card-close"); self.settle(); self.assertEqual(self.open_tile("G3").locator(".priority").inner_text(), "The release. It's ready.")
 
+    def test_a_queue_can_open_as_the_board(self):
+        data = seed(); data["config/page"]["view"] = "board"; on = lambda: p.evaluate("document.body.classList.contains('is-board')")
+        p = self.open(data); self.settle(); self.assertTrue(on()); self.assertEqual(self.lane("you"), ["G1", "G2", "G3", "G5"]); self.assertEqual(self.text("#viewBtn"), "List view")
+        p.evaluate("applyConfig({...config, view: 'list'})"); self.assertTrue(on(), "a page that is open doesn't change over by itself")
+        p.click("#viewBtn"); self.settle(); self.assertFalse(on()); p.reload(); self.settle(); self.assertFalse(on(), "the list they picked goes before the queue's view")
+        p.click("#viewBtn"); self.settle(); p.reload(); self.settle(); self.assertTrue(on()); self.assertEqual(self.errors, []); self.ctx.close()
+        # Back to the list for the queue: someone who never picked a view follows, whatever the browser remembers of the last visit.
+        p = self.open(init="localStorage.setItem('oq:first-view', '\"board\"')"); self.settle(); self.assertFalse(on()); self.assertTrue(p.locator("#item-g1").is_visible())
+
     def test_what_opens_on_the_board_is_in_the_middle(self):
         p = self.board()
         def middle(panel):

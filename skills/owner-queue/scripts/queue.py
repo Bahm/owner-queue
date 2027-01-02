@@ -1061,7 +1061,7 @@ def cmd_init(a):
         "queueKey": f"{slug[:40]}-{secrets.token_hex(4)}",
         "url": None, "artifactId": None, "owner": None, "publishedVersions": [],
         "config": {"template": "owner-queue", "version": 2, "workstream": a.title,
-                   "eyebrow": f"{a.title} · since {now():%Y-%m-%d}", "sound": a.sound or "chime",
+                   "eyebrow": f"{a.title} · since {now():%Y-%m-%d}", "sound": a.sound or "chime", "view": "board",
                    "unsafe": {"unattendedWake": False, "collaboratorWake": False}},
         "configVersion": None,
     }
@@ -1278,6 +1278,11 @@ def cmd_config(a):
         c["eyebrow"] = a.eyebrow
     if a.sound:
         c["sound"] = a.sound
+    if a.view:
+        c["view"] = a.view
+        if a.view == "board" and not page_has(state, "first-view"):
+            print("WARNING: " + (ADOPTED.format(what="the board as the first view") if page_unknown(state) else
+                  "this queue's published page predates `--view`, so it opens as the list until its session republishes it."))
     if a.no_urgent:
         c["urgent"] = False
     if a.urgent:
@@ -2794,6 +2799,7 @@ def main():
     p.set_defaults(fn=cmd_verify)
     p = sub.add_parser("config"); p.add_argument("slug"); p.add_argument("--lede"); p.add_argument("--eyebrow")
     p.add_argument("--sound", choices=SOUNDS); p.add_argument("--panels")
+    p.add_argument("--view", choices=("board", "list"), help="the view the queue opens in for anyone who hasn't picked one")
     p.add_argument("--no-urgent", action="store_true"); p.add_argument("--urgent", action="store_true")
     p.add_argument("--unsafe-unattended-wake", action="store_true"); p.add_argument("--unsafe-collaborator-wake", action="store_true")
     p.add_argument("--delegate", help='what collaborators may decide, e.g. "how their own questions are worded"')

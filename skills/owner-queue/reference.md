@@ -69,6 +69,7 @@ Plain-text fields render `backticks` as code and never as HTML. Everything a per
 | `queueKey` | The watcher's key; set by `Q init` |
 | `owner` | The owner's user id; set by `Q bind` |
 | `sound` | `chime` (default), `beeps`, `divine`, `none`: the ping for "Ping me on updates" |
+| `view` | `board` or `list`: the view it opens in for anyone who hasn't picked one. `Q init` sets `board`; without it, the list. Changed with `Q config --view` |
 | `urgent` | `false` turns off "The three most urgent decisions" |
 | `unsafe` | `{unattendedWake, collaboratorWake}`; only through `Q config` flags |
 | `delegated` | What collaborators may decide on their own, shown under the status line; only through `Q config --delegate` |
@@ -96,7 +97,7 @@ Answers save as typed: choices at once, notes 0.8 s after the last keystroke, on
 
 ### The board
 
-Board view shows the same questions as cards in columns; List view goes back. Each viewer's choice is kept in their browser, and the list is the default. Nothing is stored differently, so there is nothing to write for it.
+Board view shows the same questions as cards in columns; List view goes back. A queue made by `Q init` from 2.47.0 on opens as the board; an older one opens as the list, unless `Q config <slug> --view board` changes that. Once a viewer presses Board view or List view, their choice is kept in their browser and goes before the queue's. Nothing is stored differently, so there is nothing to write for it.
 
 | Column | What stands there, for this viewer |
 |---|---|

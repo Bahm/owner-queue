@@ -1,5 +1,5 @@
 <title>__QUEUE_TITLE__</title>
-<!-- owner-queue page features: reasked blocking details step-links buttons-anywhere comment-wake rank standing -->
+<!-- owner-queue page features: reasked blocking details step-links buttons-anywhere comment-wake rank standing first-view -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Public+Sans:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400&family=JetBrains+Mono:wght@400;600&display=swap">
@@ -1763,7 +1763,9 @@ function renderNow() {
 const LANES = [["you", "Your move"], ["ready", "Ready to send"], ["claude", "Claude’s move"], ["later", "Scheduled"], ["done", "Done"]];
 const LANE_EMPTY = { you: "Nothing needs you right now. Claude carries on, and new questions land here, the most urgent at the top.", claude: "", later: "", done: "" };
 const DONE_SHOWN = 8;
-let boardOn = load("oq:view") === "board", cardId = null, doneAll = false, dragged = null;
+// Until this viewer picks a view, the queue's own (`config.view`) is the one they get. It's remembered, so the next visit
+// starts in it instead of changing over once the settings arrive.
+let viewPicked = load("oq:view"), boardOn = (viewPicked || load("oq:first-view")) === "board", cardId = null, doneAll = false, dragged = null;
 const lanes = new Map(), tiles = new Map();   // lane -> its nodes; itemId -> {root, open, sig, lane}
 const takenBack = new Map();        // itemId -> the answer taken back on its card, until there's another
 const finePointer = matchMedia("(pointer: fine)");
@@ -2037,7 +2039,7 @@ function renderCard() {
   if (on) (foot.querySelector(".go") || foot.querySelector("button") || body).focus({ preventScroll: true });
 }
 function setView(on) {
-  closeCard(); closeNews(); boardOn = on; store("oq:view", on ? "board" : undefined);
+  closeCard(); closeNews(); boardOn = on; viewPicked = on ? "board" : "list"; store("oq:view", viewPicked);
   for (const v of views.values()) stopPlaying(v.root); stopPlaying(document);
   paintView(); render(); fitBoardSoon(); placeFreeSoon(); scrollTo(0, 0); $("viewBtn").focus({ preventScroll: true });
 }
@@ -2451,9 +2453,14 @@ document.addEventListener("click", async (ev) => {
 // ---- config ------------------------------------------------------------------
 const defaultLede = $("lede").innerHTML, ledeKeys = { keys: {} };
 const defaultFooter = $("footer").innerHTML;
-function applyConfig(next) {
+function firstView() {
+  const board = config.view === "board"; store("oq:first-view", board ? "board" : undefined);
+  if (!viewPicked && board !== boardOn) { boardOn = board; paintView(); }
+}
+function applyConfig(next, first) {
   epoch++;
   config = isObj(next) ? next : {};
+  if (first) firstView();   // only on loading: a page someone is reading never changes over by itself
   $("eyebrow").textContent = config.eyebrow || ""; $("eyebrow").hidden = !config.eyebrow;
   if (changedKey(ledeKeys, "lede", config.lede || "")) { if (config.lede) setHtml($("lede"), config.lede); else $("lede").innerHTML = defaultLede; }
   if (Array.isArray(config.footer)) { $("footer").replaceChildren(...config.footer.map((t) => withCode(el("p"), t))); $("footer").hidden = !config.footer.length; }
@@ -2513,7 +2520,7 @@ async function start() {
   // Content only Claude writes. A ping and "Updated at" only when it really changed, not on every delivery.
   const seen = {};
   const changed = (name, snap) => { const sig = JSON.stringify(snap.docs.map((d) => [d.id, d.data()])); if (seen[name] === sig) return false; seen[name] = sig; return true; };
-  db.collection("config").onSnapshot((snap) => { if (!changed("config", snap)) return; const d = snap.docs.find((x) => x.id === "page"); const was = loaded.config; loaded.config = true; applyConfig(d ? d.data() : {}); if (was) noteUpdate(); }, onSubError);
+  db.collection("config").onSnapshot((snap) => { if (!changed("config", snap)) return; const d = snap.docs.find((x) => x.id === "page"); const was = loaded.config; loaded.config = true; applyConfig(d ? d.data() : {}, !was); if (was) noteUpdate(); }, onSubError);
   db.collection("items").onSnapshot((snap) => {
     if (!changed("items", snap)) return;
     items.clear(); strayStatus.clear(); for (const d of snap.docs) if (isObj(d.data())) items.set(d.id, knownStatus(d.id, d.data())); epoch++;
