@@ -2061,78 +2061,11 @@ class QueueScript(unittest.TestCase):
         w = self.writes(self.run_q("clear-free", "t", "u_des", "--version", "7"))[0]
         self.assertEqual((w["collection"], w["doc_id"], w["if_version"]), ("people/u_des/answers", "anything-else", 7))
 
-    def test_migrate_content_page(self):
-        self.init()
-        src = {"v": "x", "lede": "<b>16 October:</b> one decision.", "needs": "<p>Charts</p>",
-               "sections": [{"id": "urgent", "title": "The three most urgent decisions", "items": [
-                   {"id": "g58", "tag": "G58 · the farthest zoom", "title": "5.8 or 5.5 million?", "ctx": "<p>Measured.</p>",
-                    "opts": [["55", "5.5 million", True], ["58", "Keep 5.8"]], "prev": [{"at": iso(500), "choice": "Simplify sooner", "note": "ok"}]}]},
-                   {"id": "open", "title": "Open invitations (low priority)", "items": [
-                    {"id": "g65", "tag": "G65 · time", "title": "Which features?", "ctx": "", "opts": [["ideas", "In the note"]]}]}],
-               "fyi": [{"at": iso(10).replace(".000", ""), "html": "recent"}, {"at": iso(60 * 50), "html": "old"}]}
-        f = self.tmp / "content.json"; f.write_text(json.dumps(src))
-        ans = self.tmp / "old"; (ans / "answers").mkdir(parents=True)
-        (ans / "answers/g58.json").write_text(json.dumps({"choice": "55", "note": "", "at": iso(30), "by": "u_des"}))
-        r = self.run_q("migrate", "t", f, "--answers", ans)
-        w = self.writes(r)
-        items = {x["doc_id"]: json.loads(Path(x["file_path"]).read_text(encoding="utf-8")) for x in w if x["collection"] == "items"}
-        self.assertEqual(sorted(items), ["g58", "g65"])
-        g58 = items["g58"]
-        self.assertEqual((g58["ref"], g58["title"], g58["ask"]), ("G58", "The farthest zoom", "5.8 or 5.5 million?"))
-        self.assertEqual(g58["choices"][0], {"key": "55", "label": "5.5 million", "primary": True})
-        self.assertEqual([h["choiceLabel"] for h in g58["history"]], ["Simplify sooner"])
-        carried = [x for x in w if x["collection"] == "people/u_des/answers"]
-        self.assertEqual([x["doc_id"] for x in carried], ["g58"], "an untaken answer stays current, under its author")
-        self.assertLess(g58["askedAt"], json.loads(Path(carried[0]["file_path"]).read_text(encoding="utf-8"))["at"])
-        self.assertTrue(items["g65"]["lowPriority"])
-        self.assertEqual(sum(1 for x in w if x["collection"] == "feed"), 1, "only the last 48 hours")
-        self.assertIn("carried over as current answers for the queue's session to take in: G58 (a collaborator", r.stdout)
-        self.assertIn("panel", r.stdout)
-        self.assertIn('"nextRef": "G66"', self.run_q("status", "t").stdout)
-        (ans / "answers/free.json").write_text(json.dumps({"note": "Two things to consider.", "at": iso(600)}))
-        w = self.writes(self.run_q("migrate", "t", f, "--answers", ans))
-        carried = [x for x in w if x["collection"] == "people/u_owner/answers"]
-        self.assertEqual([x["doc_id"] for x in carried], ["anything-else"], "the old Anything else is carried over")
-
-    def test_migrate_writes_only_under_a_real_user_id(self):
-        """A 1.x answer's `by` is whatever was written there: "../.." wrote outside the queue's folder (the review,
-        22 December 2026). Anything but a real user id goes under Previous answers, its author unknown."""
-        self.init()
-        src = {"sections": [{"id": "urgent", "title": "Urgent", "items": [
-            {"id": f"g{n}", "tag": f"G{n} · t", "title": "Which?", "ctx": "", "opts": [["a", "A", True], ["b", "B"]]} for n in (1, 2, 3)]}]}
-        f = self.tmp / "content.json"; f.write_text(json.dumps(src))
-        ans = self.tmp / "old"; (ans / "answers").mkdir(parents=True)
-        for n, by in ((1, "../../../ESCAPED"), (2, "u_x/../../y"), (3, ["u_owner"])):
-            (ans / f"answers/g{n}.json").write_text(json.dumps({"choice": "a", "note": "", "at": iso(30), "by": by}))
-        r = self.run_q("migrate", "t", f, "--answers", ans)
-        w = self.writes(r)
-        self.assertFalse([x for x in w if x["collection"].startswith("people")], w)
-        for x in w:
-            self.assertTrue(Path(x["file_path"]).resolve().is_relative_to((self.tmp / "owner-queue" / "t").resolve()), x["file_path"])
-        self.assertFalse(list(self.tmp.rglob("ESCAPED*")))
-        self.assertIn("WARNING: G1, G2, G3 have answers on 1.x from someone the old page didn't record", r.stdout)
-
-    def test_migrate_page_html(self):
-        self.init(prefix="")
-        html_src = ('<p class="lede"><b>17 October:</b> two open.</p><script>\nconst FYI = [\n  {"at": "%s", "html": "x"},\n];\n'
-                    'const SECTIONS = [{"id": "s", "title": "Protocol", "note": "Two choices on the codec.", "items": [{"id": "q205", "tag": "6.8 · dev tools", '
-                    '"title": "Check the tools by their answers?", "ctx": "<p>c</p>", "opts": [["ans", "By answers", true], ["all", "Everything"]]}]}];\n'
-                    'const PC = {"q205": {"ans": "+ fewer false alarms. − timings unchecked.", "all": "+ complete. − flaky."}};\n'
-                    'const VR = {"q205": "all"};   // the values review\n</script>') % iso(5).replace(".000", "")
-        f = self.tmp / "page.html"; f.write_text(html_src)
-        r = self.run_q("migrate", "t", f)
-        items = {x["doc_id"]: json.loads(Path(x["file_path"]).read_text(encoding="utf-8")) for x in self.writes(r) if x["collection"] == "items"}
-        q = items["q205"]
-        self.assertEqual(q["ref"], "205")
-        self.assertEqual(q["choices"][0]["pros"], ["fewer false alarms."])
-        self.assertEqual(q["choices"][0]["cons"], ["timings unchecked."])
-        self.assertEqual(q["secondOpinion"], {"choice": "all", "label": "Values review"})
-        self.assertTrue(q["context"].startswith("<p><b>Protocol:</b> Two choices on the codec.</p>"), "the section's note travels with its first question")
-        self.assertIn('"nextRef": "206"', self.run_q("status", "t").stdout)
-        # A migrated question keeps its 1.x id (q205); ask, close and wait find it by its ref or by that id.
-        edit = {**GOOD, "ref": "205"}
+    def test_a_question_from_a_1x_queue_is_found_by_its_ref_or_its_id(self):
+        # Carried over, it kept its old id (q205), which the state's `ids` maps its ref to.
+        self.init(prefix=""); f = self.tmp / "owner-queue/t/state.json"; s = json.loads(f.read_text(encoding="utf-8")); s["ids"] = {"205": "q205"}; f.write_text(json.dumps(s), encoding="utf-8")
         for extra in ((), ("--id", "q205"), ("--id", "205")):
-            r = self.run_q("ask", "t", self.item_file(edit), "--version", "1", *extra)
+            r = self.run_q("ask", "t", self.item_file({**GOOD, "ref": "205"}), "--version", "1", *extra)
             self.assertEqual([w["doc_id"] for w in self.writes(r)], ["q205"], extra)
         for cmd in (("close", "t", "205", "--outcome", "x"), ("wait", "t", "205")):
             self.assertEqual([w["doc_id"] for w in self.writes(self.run_q(*cmd, "--version", "2"))], ["q205"], cmd)

@@ -33,7 +33,6 @@ ${XDG_CACHE_HOME:-~/.cache}/owner-queue/<slug>/state.json.
     queue.py receipt SLUG UID [--version N]       "Claude took in your answers on …"
     queue.py clear-free SLUG UID --version N      empty someone's "Anything else" once taken in
     queue.py lint FILE...                         check questions or feed entries against the rules
-    queue.py migrate SLUG SOURCE [--answers DIR]  turn a 1.x queue's content into 2.0 records
     queue.py status SLUG | capabilities [SLUG] | render SLUG
 """
 import hashlib, argparse, datetime as dt, html, json, os, re, secrets, shutil, subprocess, sys, difflib
@@ -1104,8 +1103,7 @@ def cmd_adopt(a):
         die(f"Queue '{a.slug}' is already on this machine ({folder}). `queue.py status {a.slug}` shows it.")
     config = read_dir(root, "config").get("page")
     if not isinstance(config, dict) or config.get("template") != "owner-queue" or config.get("version") != 2:
-        die(f"No 2.x config under {root}/config: {list_how(root, 'collection `config`')}, and `items`. "
-            "A 1.x queue gets `migrate` instead.")
+        die(f"No 2.x config under {root}/config: {list_how(root, 'collection `config`')}, and `items`.")
     items = read_items(root)
     numbers, prefixes, ids = [], {}, {}
     for item_id, item in items.items():
@@ -1370,7 +1368,7 @@ def comment_wake_steps(state):
 
 
 def id_for(state, ref_or_id):
-    """The store id of a question: its ref in lower case, or the 1.x id a migrated question kept (state's `ids`)."""
+    """The store id of a question: its ref in lower case, or the id of another form that a question carried over from a 1.x queue still has (state's `ids`)."""
     key = str(ref_or_id or "").strip().lower()
     return state.get("ids", {}).get(key) or re.sub(r"[^a-z0-9_.-]+", "-", key).strip("-")
 
@@ -2493,194 +2491,6 @@ def cmd_lint(a):
     sys.exit(0 if ok else 1)
 
 
-# ---- migrate ---------------------------------------------------------------
-def loose_json(text):
-    try:
-        return json.loads(text)
-    except ValueError:
-        return json.loads(re.sub(r'([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:', r'\1"\2":', text))
-
-
-def constant(page, name):
-    m = re.search(rf"(?:const|let|var)\s+{name}\s*=\s*", page)
-    if not m:
-        return None
-    i, depth, start, quote, esc = m.end(), 0, None, None, False
-    while i < len(page):
-        ch = page[i]
-        if quote:
-            if esc:
-                esc = False
-            elif ch == "\\":
-                esc = True
-            elif ch == quote:
-                quote = None
-        elif ch in "\"'`":
-            quote = ch
-        elif ch in "[{":
-            depth += 1
-            start = i if start is None else start
-        elif ch in "]}":
-            depth -= 1
-            if depth == 0:
-                body = page[start:i + 1]
-                body = re.sub(r"//[^\n\"]*\n", "\n", body)
-                body = re.sub(r",\s*([\]}])", r"\1", body)
-                return loose_json(body)
-        i += 1
-    return None
-
-
-def pc_split(text):
-    pros = [p.strip(" .") for p in re.findall(r"\+\s*([^+−\-]+?)(?=\s[−-]\s|$)", text)]
-    cons = [p.strip(" .") for p in re.findall(r"[−]\s*(.+?)(?=\s\+\s|$)", text)]
-    return [p + "." for p in pros if p], [c + "." for c in cons if c]
-
-
-def cmd_migrate(a):
-    state = load_state(a.slug)
-    src = Path(a.source).read_text(encoding="utf-8")
-    pc, vr, lede, needs = {}, {}, None, None
-    if src.lstrip().startswith("{"):
-        content = json.loads(src)
-        content = content.get("data", content)
-        sections, fyi, lede, needs = content.get("sections", []), content.get("fyi", []), content.get("lede"), content.get("needs")
-    else:
-        sections = constant(src, "SECTIONS") or []
-        fyi = constant(src, "FYI") or []
-        pc, vr = constant(src, "PC") or {}, constant(src, "VR") or {}
-        m = re.search(r'<p class="lede"[^>]*>(.*?)</p>', src, re.S)
-        lede = m.group(1).strip() if m and "<b>" in m.group(1) else None
-    old_answers = read_dir(a.answers, "answers") if a.answers else {}
-    # 1.x pages that recorded `by` did so from some date on; their unrecorded answers are the owner's.
-    records_by = any(isinstance(x, dict) and x.get("by") for x in old_answers.values())
-    letter = re.escape(state["prefix"].lower()) or "q"
-    for old_id in old_answers:
-        n = re.fullmatch(rf"{letter}(\d+)[a-z]?", old_id)
-        if n:
-            state["next"] = max(state["next"], int(n.group(1)) + 1)
-    out = Out(state, "migrate")
-    priority, migrated, carried, unknown = 1, [], [], []
-    touched = {}
-    for s in sections:
-        low = "low priority" in str(s.get("title", "")).lower() or s.get("id") == "open"
-        for index, it in enumerate(s.get("items", [])):
-            item_id = str(it["id"]).lower()
-            tag = str(it.get("tag", ""))
-            head, dot, rest = tag.partition("·")
-            head = head.strip()
-            in_title = re.match(r"([A-Za-z]{1,3}\d+[a-z]?)[.:]\s", strip_tags(it.get("title", "")))
-            if dot and re.fullmatch(r"[A-Za-z]{1,3}\d+[a-z]?", head):
-                ref, topic = head, rest.strip()
-            elif in_title:
-                ref, topic = in_title.group(1), tag.strip()
-            else:
-                m = re.fullmatch(r"q(\d+[a-z]?)", item_id)
-                ref, topic = (state["prefix"] + m.group(1) if m else item_id.upper()), tag.strip()
-            n = re.fullmatch(rf"{re.escape(state['prefix'])}(\d+)[a-z]?", ref)
-            if n:
-                state["next"] = max(state["next"], int(n.group(1)) + 1)
-            question = re.sub(rf"^{re.escape(ref)}[.:]?\s*", "", strip_tags(it.get("title", "")))
-            title = (topic[:1].upper() + topic[1:]) if dot and topic and ref == head else question
-            choices = []
-            for opt in it.get("opts", []):
-                key, label = opt[0], strip_tags(opt[1])
-                c = {"key": key, "label": label}
-                if len(opt) > 2 and opt[2]:
-                    c["primary"] = True
-                if pc.get(it["id"], {}).get(key):
-                    c["pros"], c["cons"] = pc_split(pc[it["id"]][key])
-                choices.append(c)
-            history = [{"who": "", "choiceLabel": p.get("choice", ""), "note": p.get("note", ""), "at": p.get("at", "")} for p in it.get("prev", [])]
-            asked = stamp()
-            old = old_answers.get(it["id"]) or old_answers.get(item_id)
-            if old and (old.get("choice") or str(old.get("note", "")).strip()):
-                # An open question with an answer on 1.x: not taken in yet. Carry it over as its author's current answer.
-                label = next((c["label"] for c in choices if c["key"] == old.get("choice")), old.get("choice") or "")
-                # `by` is what the 1.x page wrote, and anyone with edit access could write it: only a real user id is a
-                # folder to write under ("../.." wrote outside the queue's folder, the review of 22 December 2026).
-                by = old.get("by")
-                author = (by if isinstance(by, str) and REAL_UID.fullmatch(by) else None) if by else \
-                    (state.get("owner") if (records_by or a.unattributed == "owner") else None)
-                t = parse_time(str(old.get("at", "")))
-                if author and t:
-                    asked = stamp(t - dt.timedelta(seconds=1))
-                    out.add("set", f"people/{author}/answers", item_id,
-                            {"choice": old.get("choice") or "", "choiceLabel": label, "note": old.get("note", ""), "at": stamp(t)})
-                    touched[author] = max(touched.get(author, ""), stamp(t))
-                    carried.append(f"{ref} ({'the owner' if author == state.get('owner') else 'a collaborator'}, {stamp(t)[:16].replace('T', ' ')})")
-                else:
-                    unknown.append(ref)
-                    history.append({"who": "", "choiceLabel": label, "note": old.get("note", ""), "at": old.get("at", "")})
-            item = {"ref": ref, "title": title or question or ref, "status": "open",
-                    "ask": question or title or ref,
-                    "context": it.get("ctx", ""), "choices": choices, "askedAt": asked,
-                    "priority": priority, "priorityReason": f"Carried over from the 1.x page, where it sat under \"{s.get('title', '')}\". Re-rank it.",
-                    "source": f"Migrated from the 1.x queue{(': ' + topic) if topic else ''}"}
-            if index == 0 and (s.get("intro") or s.get("note")):
-                lead = (f"<p><b>{html.escape(strip_tags(s.get('title', '')))}:</b> {html.escape(strip_tags(s['note']))}</p>" if s.get("note") else "")
-                item["context"] = lead + (s.get("intro") or "") + item["context"]
-            if low:
-                item["lowPriority"] = True
-            if vr.get(it["id"]) in [c["key"] for c in choices]:
-                item["secondOpinion"] = {"choice": vr[it["id"]], "label": "Values review"}
-            if history:
-                item["history"] = history
-            if it.get("for"):
-                item["for"] = it["for"]
-            priority += 1
-            if item_id != id_for({}, ref):
-                state.setdefault("ids", {})[ref.lower()] = item_id   # so ask, close and wait find it by its ref too
-            out.add("set", "items", item_id, item)
-            migrated.append(ref)
-    for author, at in touched.items():
-        out.add("set", "people", author, {"lastAnswerAt": at})
-    cutoff = now() - dt.timedelta(hours=FEED_HOURS)
-    kept = 0
-    for f in fyi:
-        t = parse_time(str(f.get("at", "")).replace("+00:00", "Z")) or parse_time(str(f.get("at", "")))
-        if t and t >= cutoff:
-            out.add("set", "feed", "f" + t.strftime("%Y%m%dT%H%M%S%f") + f"-{kept}", {"at": stamp(t), "html": f.get("html", "")})
-            kept += 1
-    errors, warnings = [], []
-    for w in out.writes:
-        if w["collection"] == "items":
-            e, wn = lint_item(json.loads(Path(w["file_path"]).read_text(encoding="utf-8")), state)
-            errors += e
-            warnings += [x for x in wn if "pick" not in x and "cost" not in x]
-    report(errors, warnings, checklist=False)
-    save_state(state)
-    notes = [f"{len(migrated)} questions ({', '.join(migrated) or 'none'}) and {kept} For information entries from the last {FEED_HOURS} hours."]
-    if lede:
-        notes.append("The old status line, for `queue.py config --lede`: " + strip_tags(lede)[:300])
-    if needs:
-        p = cache_root() / state["slug"] / "migrated-needs-panel.json"
-        p.write_text(json.dumps([{"id": "needs", "title": "Needs you, in person", "html": needs}], ensure_ascii=False, indent=1), encoding="utf-8")
-        notes.append(f"The old \"Needs you, in person\" text is a panel in {p}: `queue.py config --panels {p}`.")
-    if carried:
-        notes.append("Answers not taken in yet, carried over as current answers for the queue's session to take in: "
-                     + ", ".join(carried) + ". Who wrote each is what the 1.x page recorded, which anyone with edit access "
-                     "could change, so each waits for its author's Submit on the new page.")
-    if unknown:
-        notes.append("WARNING: " + ", ".join(unknown) + " have answers on 1.x from someone the old page didn't record. "
-                     "They're under Previous answers. Take them in before switching, or pass --unattributed owner "
-                     "if only the owner answered on that queue.")
-    if src.lstrip().startswith("{") and content.get("parked"):
-        p = cache_root() / state["slug"] / "migrated-parked.json"
-        p.write_text(json.dumps(content["parked"], ensure_ascii=False, indent=1), encoding="utf-8")
-        notes.append(f"The old page's parked notes are saved in {p}; 2.x has no place for them.")
-    free = old_answers.get("free")
-    if free and str(free.get("note", "")).strip():
-        if state.get("owner"):
-            out.add("set", f"people/{state['owner']}/answers", FREE_ID, {"note": free["note"], "at": free.get("at") or stamp()})
-            notes.append("The old \"Anything else\" note is carried over into the owner's Anything else, so it isn't lost.")
-        else:
-            notes.append("WARNING: the old \"Anything else\" still holds a note. Run migrate again after `bind` to carry it over, "
-                         "or take it in (and save it) before switching.")
-    notes.append("Old answers stay in the store's `answers` collection.")
-    out.emit("\n".join(notes))
-
-
 def cmd_status(a):
     if not a.slug:
         root = cache_root()
@@ -2836,9 +2646,6 @@ def main():
     p = sub.add_parser("receipt"); p.add_argument("slug"); p.add_argument("uid"); p.add_argument("--version", type=int); p.set_defaults(fn=cmd_receipt)
     p = sub.add_parser("clear-free"); p.add_argument("slug"); p.add_argument("uid"); p.add_argument("--version", type=int, required=True); p.set_defaults(fn=cmd_clear_free)
     p = sub.add_parser("lint"); p.add_argument("files", nargs="+"); p.set_defaults(fn=cmd_lint)
-    p = sub.add_parser("migrate"); p.add_argument("slug"); p.add_argument("source"); p.add_argument("--answers")
-    p.add_argument("--unattributed", choices=("owner", "unknown"), default="unknown", help="whose the 1.x answers without a `by` are")
-    p.set_defaults(fn=cmd_migrate)
     p = sub.add_parser("status"); p.add_argument("slug", nargs="?"); p.set_defaults(fn=cmd_status)
     p = sub.add_parser("item", help="write a stored question into a file to edit"); p.add_argument("slug"); p.add_argument("ref")
     p.add_argument("--listing", metavar="DIR", help="a listing of items (default: the newest one on this machine)"); p.set_defaults(fn=cmd_item)

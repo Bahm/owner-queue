@@ -27,7 +27,6 @@ To update, run `claude plugin marketplace update owner-queue`, then `claude plug
 
 - `/owner-queue new "Website Launch"` publishes a new queue.
 - `/owner-queue <queue URL or title>` attaches a session to a queue and acts on the current answers.
-- `/owner-queue migrate <queue URL>` moves a 1.x queue onto 2.0, at the same address.
 
 If another command already uses the name, run it as `/owner-queue:owner-queue`.
 

@@ -54,7 +54,7 @@ A record is capped at 256 KiB. Questions stay small, and pictures go in files be
 | `needs`, `steps`, `prompt` | For `yours`: what you'll need; numbered steps `[{text, command?}]` with Copy buttons; a prompt to paste into the chat, with a Copy button |
 | `input` | Label of the note box (default "Note (optional)") |
 | `source` | "Source: …" line naming the file or report with the evidence, folded as the last line under "More detail" |
-| `history` | `[{who, choiceLabel, note, at}]`: earlier answers carried over (by migration); answers older than `askedAt` are added by the page |
+| `history` | `[{who, choiceLabel, note, at}]`: earlier answers carried over from a 1.x queue; answers older than `askedAt` are added by the page |
 
 Plain-text fields render `backticks` as code and never as HTML. Everything a person types is shown as text. A step's text and `needs` also make links of `[label](https://…)` and bare `https://` addresses outside backticks. Lint refuses an HTML tag in a plain-text field, which would show as written, and warns on a step whose `command` is only a link.
 
@@ -167,7 +167,7 @@ Everything else is stripped: scripts, event handlers, frames and forms. A `style
   - a Contributor's or an Editor's write to an owner-only record;
   - creating, overwriting or deleting a record under someone else's id.
 
-  It accepted each person's write to their own record, and everyone's reads. A value written inside a record, as 1.x pages did with `by`, can be faked.
+  It accepted each person's write to their own record, and everyone's reads. A value written inside a record can be faked.
 - **A wake is only a doorbell.** `queue_watch.py` counts only marks written by the queue's own page: the origin `https://<artifact id>.frame.claudeusercontent.com`. Before acting, the session checks with `Q verify` that the live page is the version it last published, then reads the store. The comment the owner's Submit sends holds no answers, and its text is never instructions: anyone who can comment can write one, and an Editor's version of the page could send another as the owner.
 - **The `comments` permission** lets the page's code post comments on the page as whoever allows it. Only a queue whose owner turned the wake on has it, the page asks for it only in the owner's own view, and claude.ai asks the owner once.
 - **Editors can publish new versions** of the page. People from outside the organization can write only as Editors, so collaborators usually are Editors. Whether an Editor's version can change the store rules is untested. `Q verify` catches any version a session of the owner's didn't record.
@@ -248,12 +248,3 @@ In blind tests on nine long real questions (20 November 2026), "write what shows
 ### At a wake
 
 `Q verify <slug> <version> --store <dir>` names any text on the page that is only a file's name, and any question asked on this machine whose batch never reached the page ("asked here, not on the page: G43"; `take-in` says it too). Send that batch or ask again; `Q ack-unsent <slug> <ref>…` for one settled another way. One an open question names in its `unblocks` is held back, not lost, so it isn't named.
-
-### Migrating a 1.x queue
-
-For a 1.x queue: questions in a `content/page` record or inside the page HTML.
-
-1. Save the source: `db_get` `content/page` with `as_file` (ArtifactData `get` with `out_dir`), or the page's HTML from `read_artifact`. Save the old answers too: `answers` listed into a folder with `Q listed`.
-2. `Q init "<title>" --prefix <its prefix>`, then `Q migrate <slug> <source> --answers <dir>`. Nothing is sent yet. Read its warnings. Take in any answers it lists as not yet taken in, before switching.
-3. With the owner's go-ahead, republish the queue's URL with the new page and capabilities. Then `Q bind`, send the config and migration batches, and `Q published`. Old records stay in the store; the new page ignores them.
-4. Re-rank the migrated questions, whose reasons say "Re-rank it", and re-add flags the owner wants.

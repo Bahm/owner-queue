@@ -1,7 +1,7 @@
 ---
 name: owner-queue
-description: Use when the user runs /owner-queue, asks to create, attach to, check or migrate an Owner Queue, or gives the claude.ai URL of one. An Owner Queue is a per-workstream claude.ai page where the owner, and anyone they share it with, answer everything Claude needs from them; sessions act on the answers.
-argument-hint: new "<title>" [--prefix G] | <queue URL or title> | migrate <queue URL> [--unsafe-unattended-wake] [--unsafe-collaborator-wake]
+description: Use when the user runs /owner-queue, asks to create, attach to or check an Owner Queue, or gives the claude.ai URL of one. An Owner Queue is a per-workstream claude.ai page where the owner, and anyone they share it with, answer everything Claude needs from them; sessions act on the answers.
+argument-hint: new "<title>" [--prefix G] | <queue URL or title> [--unsafe-unattended-wake] [--unsafe-collaborator-wake]
 ---
 
 # Owner Queue 2.0
@@ -18,7 +18,7 @@ While a session works from a queue, the queue is where the owner reads. Status, 
 
 ## `<queue URL or title>` (attach)
 
-`Q status` lists the queues on this machine. For one that isn't (another machine started it, or the cache was lost), list `config` and `items` as under Reading answers, then `Q adopt <slug> <dir> --url URL --artifact-id <its slug> --version <live version from get_artifact>`; never `init`, which restarts the numbering. A 1.x queue (a `content/page` record, or questions inside the page HTML) gets `migrate` ("Migrating a 1.x queue" in reference.md), never 2.0 writes. Then read the answers.
+`Q status` lists the queues on this machine. For one that isn't (another machine started it, or the cache was lost), list `config` and `items` as under Reading answers, then `Q adopt <slug> <dir> --url URL --artifact-id <its slug> --version <live version from get_artifact>`; never `init`, which restarts the numbering. Then read the answers.
 
 ## Reading answers
 
