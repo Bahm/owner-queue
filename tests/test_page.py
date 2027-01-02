@@ -1856,6 +1856,18 @@ class PageTest(unittest.TestCase):
         self.assertTrue(card.locator("h3").is_visible()); self.assertEqual(p.evaluate("getComputedStyle(document.querySelector('#card .ask')).fontSize"), "16px", "one that runs on isn't a headline")
         p.click("#card-close"); self.settle(); self.assertEqual(self.open_tile("G3").locator(".priority").inner_text(), "The release. It's ready.")
 
+    def test_what_opens_on_the_board_is_in_the_middle(self):
+        p = self.board()
+        def middle(panel):
+            box, w, h = p.locator(panel).bounding_box(), *p.evaluate("[innerWidth, innerHeight]")
+            self.assertAlmostEqual(box["x"] + box["width"] / 2, w / 2, delta=1); self.assertAlmostEqual(box["y"] + box["height"] / 2, h / 2, delta=1)
+            self.assertGreater(box["y"], 0); self.assertLess(box["width"], 720); return box
+        self.open_tile("G1"); first = middle("#card"); p.click("#card-foot button"); self.settle(); self.assertEqual(middle("#card"), first, "the next card takes the same place")
+        p.locator("#card .opt").first.click(); self.settle(); self.press("Take it back"); self.settle()
+        toast, foot = p.locator("#toast").bounding_box(), p.locator("#card-foot").bounding_box()
+        self.assertGreater(toast["height"], 0); self.assertLessEqual(toast["y"] + toast["height"], foot["y"], "the toast covers no button")
+        p.click("#card-close"); self.settle(); p.click("#newsBtn"); self.settle(); self.assertEqual(middle("#news"), first)
+
     def test_the_board_in_a_frame_as_tall_as_the_page(self):
         data = seed()
         for n in range(10, 30): data[f"items/g{n}"] = decision(f"G{n}", n, iso(60))

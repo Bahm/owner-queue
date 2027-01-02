@@ -336,9 +336,11 @@ html:has(body.is-board), body.is-board { height: 100%; }
 .tile-act > span { min-width: 0; } .tile-act b { font-weight: 650; } .tile-act small { display: block; font-size: 13px; color: var(--muted); }
 .is-board .tile-act button { position: relative; z-index: 1; flex: none; padding: 6px 14px; border-color: var(--accent); color: var(--accent); font-size: 14.5px; font-weight: 650; background: none; } .is-board .tile-act button:hover { background: var(--accent-soft); }
 
-.card-panel { position: fixed; inset: 0 0 0 auto; margin: 0; width: min(560px, 100%); max-width: none; height: 100%; max-height: none; padding: 0; border: 0; background: var(--bg); color: var(--ink); box-shadow: -12px 0 40px #0005; }
-.card-panel.is-wide { width: min(44rem, 100%); }
-.card-panel[open] { display: flex; flex-direction: column; } .card-panel::backdrop { background: #0a14103d; }
+/* In the middle of the screen, with the board dimmed: what's open is what's being read. One height for every card, so Next stays under the pointer. */
+.card-panel { --gap: clamp(0px, 4vh, 40px); position: fixed; inset: 0; margin: auto; width: min(44rem, 100% - 32px); max-width: none; height: min(900px, var(--screen-h, 100%) - 2 * var(--gap)); max-height: none; padding: 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg); color: var(--ink); box-shadow: 0 16px 60px #0008; }
+.card-panel[open] { display: flex; flex-direction: column; } .card-panel::backdrop { background: #0a1410a6; }
+/* In a panel the toast has a row of its own above the buttons, and covers none of them. */
+.card-panel > .toast { position: static; transform: none; order: 1; flex: none; align-self: center; margin: 10px 12px; max-width: calc(100% - 24px); } .card-panel > .card-foot { order: 2; }
 .card-top { flex: none; display: flex; gap: 8px; align-items: center; justify-content: space-between; padding: max(10px, env(safe-area-inset-top, 0px)) 12px 10px 22px; border-bottom: 1px solid var(--line); }
 .card-foot { flex: none; display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 12px 22px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--line); background: var(--surface); } .card-foot > span { font-size: 14.5px; color: var(--muted); }
 .is-board .card-foot button { min-width: min-content; overflow-wrap: break-word; } .is-board button.go { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 650; }
@@ -378,7 +380,7 @@ html:has(body.is-board), body.is-board { height: 100%; }
   .is-board .under { padding: 0 16px; flex-wrap: nowrap; align-items: flex-start; } .under-say { flex-basis: 0; margin-block: 8px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; } .under-say:has(.is-error, .pending, #warnBtn:not([hidden])) { -webkit-line-clamp: 2; } .under-say.is-open { display: block; } .under-links { flex: none; flex-wrap: nowrap; gap: 14px; }
   .tabs { display: flex; }
   .board { display: flex; scroll-snap-type: x mandatory; padding: 0 16px max(12px, env(safe-area-inset-bottom, 0px)); scroll-padding-inline: 16px; scrollbar-width: none; } .lane { flex: 0 0 100%; scroll-snap-align: start; }
-  .card-panel, .card-panel.is-wide { width: 100%; } .card-top, .card-body, .card-foot { padding-left: 16px; } .card-body, .card-foot { padding-right: 16px; } .is-board .tile-act button { min-width: 64px; } .is-board #news-foot button { padding-inline: 12px; font-size: 15px; white-space: nowrap; }
+  .card-panel { --gap: 0px; width: 100%; height: var(--screen-h, 100%); border: 0; border-radius: 0; } .card-top, .card-body, .card-foot { padding-left: 16px; } .card-body, .card-foot { padding-right: 16px; } .is-board .tile-act button { min-width: 64px; } .is-board #news-foot button { padding-inline: 12px; font-size: 15px; white-space: nowrap; }
 }
 /* Buttons a finger can hit: "Clear my answer" and its kind were 20 pixels tall on a phone. */
 @media (pointer: coarse) { button.link { min-height: 2.25rem; padding-inline: .35rem; } button.fold { width: 2.25rem; height: 2.25rem; } }
@@ -1969,7 +1971,12 @@ function openCard(id) {
   $("card-body").scrollTop = 0; $("card-body").focus({ preventScroll: true });
   const r = views.get(id).rank; if (r) for (const row of rankAll(r)) rankGrow(row.own);   // hidden, its notes had no height to take
 }
-function showPanel(panel) { Object.assign(panel.style, tallFrame() ? { bottom: "auto", height: Math.round(screen.height * .88) + "px" } : { bottom: "", height: "" }); panel.showModal(); }
+function showPanel(panel) {
+  const tall = tallFrame();   // the middle of such a frame is thousands of pixels down
+  panel.style.top = tall ? "var(--gap)" : ""; panel.style.bottom = tall ? "auto" : "";
+  if (tall) panel.style.setProperty("--screen-h", Math.round(screen.height * .88) + "px"); else panel.style.removeProperty("--screen-h");
+  panel.showModal();
+}
 // For information, panels (a build, downloads), warnings and the two buttons the board has no other room for.
 function openNews(at) {
   const panel = $("news"); if (!panel.open) { showPanel(panel); $("news-body").scrollTop = 0; $("news-body").focus({ preventScroll: true }); }
@@ -2015,7 +2022,7 @@ function renderCard() {
   if (!root || !items.has(cardId)) { cardId = null; $("card-body").replaceChildren(); closeCard(); return; }
   place($("card-body"), [root]);
   const id = cardId, item = items.get(id), lane = laneOf(id, item), ids = sorted().map(([k]) => k), i = ids.indexOf(id), foot = $("card-foot"), body = $("card-body"), ask = String(item.ask || "");
-  $("card").setAttribute("aria-label", [item.ref, item.title].filter(Boolean).join(" ")); $("card").classList.toggle("is-wide", hasRank(item));
+  $("card").setAttribute("aria-label", [item.ref, item.title].filter(Boolean).join(" "));
   // The question is the headline. One that runs on for lines reads badly so large: then its title is.
   body.classList.toggle("has-title", !ask || ask.length > 220 || ask.trim().includes("\n"));
   const step = stepDone(item); body.classList.toggle("has-done", Boolean(step && step.key));
